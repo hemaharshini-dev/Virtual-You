@@ -290,7 +290,7 @@ def ingest_directory(directory: Path) -> dict:
     for f in files:
         chunks = ingest_file(f)
         summary[f.name] = len(chunks)
-        print(f"  ✓ {f.name} → {len(chunks)} chunks")
+        print(f"  [ok] {f.name} -> {len(chunks)} chunks")
     return summary
 
 
@@ -302,7 +302,7 @@ if __name__ == "__main__":
     print(f"Ingesting: {target}")
     if target.is_dir():
         summary = ingest_directory(target)
-        print(f"\nDone. Total chunks: {sum(summary.values())}")
+        print(f"\nDone. Total chunks: {sum(summary.values())}", flush=True)
     else:
         chunks = ingest_file(target)
         print(f"Done. {len(chunks)} chunks indexed.")

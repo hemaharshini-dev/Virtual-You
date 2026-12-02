@@ -9,6 +9,7 @@ Pipeline:
 retrieve() is the single public entry point used by api.py and run_eval.py.
 """
 
+import re
 import sqlite3
 from pathlib import Path
 from typing import Optional
@@ -26,9 +27,10 @@ RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 TOP_K_RETRIEVAL = 20
 TOP_K_FINAL = 5
 
-# Cross-encoder scores are logits (unbounded). Scores below 0.0 typically
-# mean the chunk is not relevant to the query. Tune after Weekend 2 evals.
-ABSTAIN_THRESHOLD = 0.0
+# Cross-encoder scores are logits (unbounded). ms-marco-MiniLM scores typically
+# range from about -10 to +10. A score below -10 means genuinely no relevant
+# chunk was found. Tune this after Weekend 2 evals once you have real score distributions.
+ABSTAIN_THRESHOLD = -10.0
 
 _reranker: Optional[CrossEncoder] = None
 
@@ -43,6 +45,16 @@ def get_reranker() -> CrossEncoder:
 
 # ── BM25 via SQLite FTS5 ─────────────────────────────────────────────────────
 
+def _sanitise_fts_query(query: str) -> str:
+    """
+    FTS5 MATCH syntax rejects special characters like '?', '(', '-', '@'.
+    Strip everything except alphanumerics, then join words with OR so any
+    matching word scores a hit. Falls back to '*' if the query is empty.
+    """
+    words = re.findall(r"[a-zA-Z0-9]+", query)
+    return " OR ".join(words) if words else "*"
+
+
 def bm25_search(query: str, top_k: int = TOP_K_RETRIEVAL) -> list[dict]:
     """
     FTS5 built-in BM25 ranking via the `rank` column.
@@ -54,6 +66,7 @@ def bm25_search(query: str, top_k: int = TOP_K_RETRIEVAL) -> list[dict]:
     """
     conn = sqlite3.connect(str(SQLITE_PATH))
     conn.row_factory = sqlite3.Row
+    fts_query = _sanitise_fts_query(query)
     rows = conn.execute(
         """
         SELECT f.chunk_id, f.text, f.doc_id, f.section, f.rank
@@ -62,7 +75,7 @@ def bm25_search(query: str, top_k: int = TOP_K_RETRIEVAL) -> list[dict]:
         ORDER BY rank
         LIMIT ?
         """,
-        (query, top_k),
+        (fts_query, top_k),
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -215,8 +228,8 @@ if __name__ == "__main__":
     result = retrieve(query)
     for i, chunk in enumerate(result["chunks"], 1):
         score = chunk.get("rerank_score", chunk.get("rrf_score", 0))
-        print(f"[{i}] {chunk['doc_id']} › {chunk['section']}  (score: {score:.4f})")
+        print(f"[{i}] {chunk['doc_id']} > {chunk['section']}  (score: {score:.4f})")
         print(f"    {chunk['text'][:200].replace(chr(10), ' ')}")
         print()
     if result["low_confidence"]:
-        print("⚠ Low confidence — consider abstaining.")
+        print("[low confidence] consider abstaining.")
