@@ -72,7 +72,7 @@ def judge_claim(claim: str, chunks: list[dict], cache: dict) -> str:
     from groq import Groq
     client = Groq(api_key=os.environ["GROQ_API_KEY"])
     resp = client.chat.completions.create(
-        model="llama3-8b-8192",
+        model="openai/gpt-oss-20b",
         messages=messages,
         temperature=0.0,
         max_tokens=5,

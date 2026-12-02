@@ -4,9 +4,17 @@ generate.py — prompt builder with forced [1][2] citations and abstention, Groq
 
 import os
 import json
+from pathlib import Path
 from typing import Iterator
 
-GROQ_MODEL = "llama3-8b-8192"
+# Load .env from project root so GROQ_API_KEY is available locally.
+# In production (Docker / CI) the key is passed as a real env var.
+from dotenv import load_dotenv
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+# Model used for generation. Check available models at console.groq.com/docs/models.
+# Updated to gpt-oss-20b — fast, free tier, good instruction following.
+GROQ_MODEL = "openai/gpt-oss-20b"
 OLLAMA_MODEL = "llama3"
 OLLAMA_BASE_URL = "http://localhost:11434"
 
