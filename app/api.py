@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ingest import ingest_file, ingest_directory
+from ingest import ingest_file, ingest_directory, get_all_summaries
 from retrieve import retrieve
 from generate import generate
 
@@ -37,22 +37,33 @@ EVALS_RESULTS_DIR = Path(__file__).parent.parent / "evals" / "results"
 @app.post("/ingest/demo")
 def ingest_demo():
     """Ingest the demo corpus (synthetic persona docs)."""
-    summary = ingest_directory(DEMO_DATA_DIR)
-    return {"status": "ok", "files": summary}
+    results = ingest_directory(DEMO_DATA_DIR)
+    return {"status": "ok", "files": results}
 
 
 @app.post("/ingest/upload")
 async def ingest_upload(file: UploadFile = File(...)):
-    """Upload and ingest a single .md or .pdf file (session demo use)."""
+    """Upload and ingest a single .md, .pdf, or .txt file."""
     suffix = Path(file.filename).suffix
-    if suffix not in {".md", ".pdf"}:
-        raise HTTPException(400, "Only .md and .pdf files are supported.")
+    if suffix not in {".md", ".pdf", ".txt"}:
+        raise HTTPException(400, "Only .md, .pdf, and .txt files are supported.")
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(await file.read())
         tmp_path = Path(tmp.name)
-    chunks = ingest_file(tmp_path)
+    result = ingest_file(tmp_path)
     tmp_path.unlink(missing_ok=True)
-    return {"status": "ok", "filename": file.filename, "chunks": len(chunks)}
+    return {
+        "status":   "ok",
+        "filename": file.filename,
+        "chunks":   len(result["chunks"]),
+        "summary":  result["summary"],
+    }
+
+
+@app.get("/library/summaries")
+def library_summaries():
+    """Return all cached doc summaries for the Library page."""
+    return get_all_summaries()
 
 
 # ── /query ────────────────────────────────────────────────────────────────────

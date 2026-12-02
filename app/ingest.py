@@ -1,11 +1,14 @@
 """
 ingest.py — parse docs → section-aware chunks → ChromaDB (vectors) + SQLite FTS5 (BM25)
+           + per-doc summary generation (cached in SQLite, generated once via Groq)
 
+Supported formats: .md / .markdown, .pdf, .txt
 Flow:
-  parse_doc() → chunk_doc() → index_chunks()
+  parse_doc() → chunk_doc() → index_chunks() → get_or_create_summary()
   ingest_file() and ingest_directory() are the public entry points.
 """
 
+import os
 import re
 import sqlite3
 import hashlib
@@ -15,26 +18,31 @@ from typing import Optional
 import frontmatter
 import pypdf
 import chromadb
+from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
 
+# Load .env so GROQ_API_KEY is available for summary generation
+load_dotenv(Path(__file__).parent.parent / ".env")
+
 # ── config ───────────────────────────────────────────────────────────────────
-# Paths are relative to the project root (one level above /app)
 CHROMA_PATH = Path(__file__).parent.parent / "chroma_db"
 SQLITE_PATH = Path(__file__).parent.parent / "fts.db"
 
 # bge-small-en-v1.5: 33M params, 512-dim, fast on CPU, strong for retrieval
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 
-# CHUNK_SIZE in approximate tokens (1 token ≈ 4 chars).
 # 400 tokens keeps chunks small enough for precise retrieval but large enough
 # to carry full context. Tune this in Weekend 2 experiments.
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 80   # ~20% overlap so sentences don't get cut at boundaries
 
+# How much of the raw text to send to the LLM for summarisation.
+# Keeps prompt size reasonable even for large docs.
+SUMMARY_MAX_CHARS = 6000
+
 
 # ── singleton models ─────────────────────────────────────────────────────────
 # Load once per process — embedding models are expensive to initialise.
-# Both ingest.py and retrieve.py share these via import.
 
 _embedder: Optional[SentenceTransformer] = None
 _chroma_collection = None
@@ -63,16 +71,17 @@ def get_collection():
     return _chroma_collection
 
 
-# ── SQLite FTS5 setup ────────────────────────────────────────────────────────
+# ── SQLite setup ─────────────────────────────────────────────────────────────
 
 def get_fts_conn() -> sqlite3.Connection:
     """
-    Opens (or creates) the SQLite DB with two tables:
-    - chunks_fts: virtual FTS5 table for BM25 keyword search.
-      porter ascii tokenizer: stems words (running→run) and lowercases.
-    - chunks_meta: regular table storing full chunk data for retrieval.
-      FTS5 only stores what it needs for search; we need the full text + metadata
-      when assembling results, so we keep a parallel metadata table.
+    Opens (or creates) the SQLite DB with three tables:
+    - chunks_fts:   virtual FTS5 table for BM25 keyword search
+    - chunks_meta:  full chunk data for retrieval result assembly
+    - doc_summaries: cached per-doc summaries — generated once, reused forever
+
+    The doc_summaries table is keyed by a content hash of the raw text,
+    so if the file changes, the summary is regenerated automatically.
     """
     conn = sqlite3.connect(str(SQLITE_PATH))
     conn.execute("""
@@ -91,6 +100,15 @@ def get_fts_conn() -> sqlite3.Connection:
             text     TEXT
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS doc_summaries (
+            content_hash TEXT PRIMARY KEY,
+            doc_id       TEXT,
+            filename     TEXT,
+            summary      TEXT,
+            created_at   TEXT DEFAULT (datetime('now'))
+        )
+    """)
     conn.commit()
     return conn
 
@@ -101,7 +119,6 @@ def parse_markdown(path: Path) -> tuple[dict, str]:
     """
     python-frontmatter splits YAML front matter from the body.
     Front matter carries doc_id, version, date, person — used as chunk metadata.
-    Returns (metadata dict, body text).
     """
     post = frontmatter.load(str(path))
     return dict(post.metadata), post.content
@@ -115,11 +132,29 @@ def parse_pdf(path: Path) -> tuple[dict, str]:
     reader = pypdf.PdfReader(str(path))
     text = "\n".join(page.extract_text() or "" for page in reader.pages)
     return {
-        "doc_id": path.stem,
+        "doc_id":   path.stem,
         "doc_type": "pdf",
-        "version": 1,
-        "date": "",
-        "person": "",
+        "version":  1,
+        "date":     "",
+        "person":   "",
+    }, text
+
+
+def parse_txt(path: Path) -> tuple[dict, str]:
+    """
+    Plain text files — read as UTF-8, fall back to latin-1 if needed.
+    Metadata is synthesised from the filename, same as PDFs.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        text = path.read_text(encoding="latin-1")
+    return {
+        "doc_id":   path.stem,
+        "doc_type": "txt",
+        "version":  1,
+        "date":     "",
+        "person":   "",
     }, text
 
 
@@ -129,7 +164,97 @@ def parse_doc(path: Path) -> tuple[dict, str]:
         return parse_markdown(path)
     if path.suffix == ".pdf":
         return parse_pdf(path)
+    if path.suffix == ".txt":
+        return parse_txt(path)
     raise ValueError(f"Unsupported file type: {path.suffix}")
+
+
+# ── summary generation + caching ─────────────────────────────────────────────
+
+def _content_hash(text: str) -> str:
+    """MD5 of the raw text — used as the cache key for summaries."""
+    return hashlib.md5(text.encode()).hexdigest()
+
+
+def _generate_summary_via_groq(doc_id: str, text: str) -> str:
+    """
+    Call Groq to generate a 3-5 sentence summary of the document.
+    Only called on first ingest or when the file content changes.
+    Truncates input to SUMMARY_MAX_CHARS to stay within token limits.
+    """
+    from groq import Groq
+    client = Groq(api_key=os.environ["GROQ_API_KEY"])
+    truncated = text[:SUMMARY_MAX_CHARS]
+    resp = client.chat.completions.create(
+        model="openai/gpt-oss-20b",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a document summariser. "
+                    "Write a concise 3-5 sentence summary of the document. "
+                    "Focus on: what type of document it is, who it's about, "
+                    "key skills/experience/projects mentioned, and time period covered. "
+                    "Be factual and specific."
+                ),
+            },
+            {"role": "user", "content": f"Document ({doc_id}):\n\n{truncated}"},
+        ],
+        temperature=0.1,
+        max_tokens=200,
+    )
+    return resp.choices[0].message.content.strip()
+
+
+def get_or_create_summary(doc_id: str, filename: str, text: str) -> str:
+    """
+    Returns the cached summary for this document if it exists,
+    otherwise generates one via Groq, stores it, and returns it.
+
+    Cache key is the MD5 of the raw text — so if the file is updated,
+    the old summary is replaced with a fresh one automatically.
+
+    Falls back gracefully if GROQ_API_KEY is not set (returns empty string).
+    """
+    conn = get_fts_conn()
+    content_hash = _content_hash(text)
+
+    # Check cache first — avoid calling the LLM on every ingest run
+    row = conn.execute(
+        "SELECT summary FROM doc_summaries WHERE content_hash = ?",
+        (content_hash,)
+    ).fetchone()
+
+    if row:
+        conn.close()
+        return row[0]
+
+    # Not cached — generate and store
+    if not os.environ.get("GROQ_API_KEY"):
+        conn.close()
+        return ""   # Summary skipped — no API key available
+
+    summary = _generate_summary_via_groq(doc_id, text)
+    conn.execute(
+        "INSERT OR REPLACE INTO doc_summaries(content_hash, doc_id, filename, summary) VALUES (?,?,?,?)",
+        (content_hash, doc_id, filename, summary),
+    )
+    conn.commit()
+    conn.close()
+    return summary
+
+
+def get_all_summaries() -> list[dict]:
+    """Return all cached doc summaries — used by the Library API endpoint."""
+    conn = get_fts_conn()
+    rows = conn.execute(
+        "SELECT doc_id, filename, summary, created_at FROM doc_summaries ORDER BY created_at DESC"
+    ).fetchall()
+    conn.close()
+    return [
+        {"doc_id": r[0], "filename": r[1], "summary": r[2], "created_at": r[3]}
+        for r in rows
+    ]
 
 
 # ── section-aware chunking ───────────────────────────────────────────────────
@@ -143,7 +268,7 @@ def _split_into_sections(text: str) -> list[tuple[str, str]]:
     confuses the retriever — the embedding averages two unrelated topics.
     Keeping chunks within sections improves precision.
 
-    Falls back to a single "document" section if no headings are found (e.g. plain PDFs).
+    Falls back to a single 'document' section for plain text / PDFs with no headings.
     """
     pattern = re.compile(r"^(#{1,3} .+)$", re.MULTILINE)
     matches = list(pattern.finditer(text))
@@ -157,7 +282,6 @@ def _split_into_sections(text: str) -> list[tuple[str, str]]:
         start = match.end()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         body = text[start:end].strip()
-        # Skip empty sections (headings with no content)
         if body:
             sections.append((heading, body))
     return sections
@@ -167,9 +291,7 @@ def _sliding_chunks(text: str, size: int, overlap: int) -> list[str]:
     """
     Sliding window over character-level text.
     size and overlap are in approximate tokens; multiply by 4 to get chars.
-
-    Overlap ensures that a sentence split across a chunk boundary still
-    appears fully in at least one chunk.
+    Overlap ensures sentences split at a boundary still appear fully in one chunk.
     """
     char_size = size * 4
     char_overlap = overlap * 4
@@ -180,18 +302,16 @@ def _sliding_chunks(text: str, size: int, overlap: int) -> list[str]:
         if end == len(text):
             break
         start += char_size - char_overlap
-    # Filter out empty strings that can appear at the tail
     return [c for c in chunks if c]
 
 
 def chunk_doc(meta: dict, text: str) -> list[dict]:
     """
-    Two-level chunking strategy:
-    1. Split the document into sections by markdown heading.
-    2. Within each section, apply a sliding window if the section is long.
+    Two-level chunking:
+    1. Split into sections by markdown heading (falls back to single section for txt/pdf)
+    2. Within each section, apply sliding window if the section is long
 
-    Each chunk gets a stable MD5 ID derived from doc_id + section + position + prefix.
-    Stable IDs mean re-ingesting the same doc is idempotent (upsert, not duplicate).
+    Stable MD5 IDs mean re-ingesting the same doc is idempotent (upsert, not duplicate).
     """
     sections = _split_into_sections(text)
     chunks = []
@@ -200,7 +320,6 @@ def chunk_doc(meta: dict, text: str) -> list[dict]:
         sub_chunks = _sliding_chunks(section_text, CHUNK_SIZE, CHUNK_OVERLAP)
 
         for i, chunk_text in enumerate(sub_chunks):
-            # Stable ID: same content always produces the same hash
             chunk_id = hashlib.md5(
                 f"{meta.get('doc_id', '')}::{section_heading}::{i}::{chunk_text[:40]}".encode()
             ).hexdigest()
@@ -223,14 +342,11 @@ def chunk_doc(meta: dict, text: str) -> list[dict]:
 def index_chunks(chunks: list[dict]) -> None:
     """
     Write chunks to both indexes in one pass:
-    - ChromaDB: stores embeddings + metadata for vector search
-    - SQLite FTS5: stores text for BM25 keyword search
+    - ChromaDB: embeddings + metadata for vector search
+    - SQLite FTS5: text for BM25 keyword search
 
-    We use upsert (INSERT OR REPLACE) so re-ingesting a doc updates
-    existing chunks rather than creating duplicates.
-
-    Batch-encode all texts at once — sentence-transformers is much faster
-    with a batch than one-by-one.
+    Upsert (INSERT OR REPLACE) makes re-ingestion idempotent.
+    Batch-encode all texts at once — much faster than one-by-one.
     """
     if not chunks:
         return
@@ -239,11 +355,10 @@ def index_chunks(chunks: list[dict]) -> None:
     collection = get_collection()
     conn = get_fts_conn()
 
-    # Batch encode — normalize_embeddings=True is required for cosine similarity
     texts = [c["text"] for c in chunks]
+    # normalize_embeddings=True required for cosine similarity to work correctly
     embeddings = embedder.encode(texts, normalize_embeddings=True).tolist()
 
-    # ChromaDB upsert: ids must be unique strings
     collection.upsert(
         ids=[c["chunk_id"] for c in chunks],
         embeddings=embeddings,
@@ -258,7 +373,6 @@ def index_chunks(chunks: list[dict]) -> None:
         } for c in chunks],
     )
 
-    # SQLite FTS5 upsert — two tables: one for search, one for metadata lookup
     for c in chunks:
         conn.execute(
             "INSERT OR REPLACE INTO chunks_fts(chunk_id, text, doc_id, section) VALUES (?,?,?,?)",
@@ -275,23 +389,41 @@ def index_chunks(chunks: list[dict]) -> None:
 
 # ── public API ───────────────────────────────────────────────────────────────
 
-def ingest_file(path: Path) -> list[dict]:
-    """Parse, chunk, and index a single file. Returns the list of chunks."""
+def ingest_file(path: Path) -> dict:
+    """
+    Parse, chunk, index, and summarise a single file.
+    Returns {"chunks": [...], "summary": "..."}.
+    Summary is generated once and cached — subsequent calls return instantly.
+    """
     meta, text = parse_doc(path)
     chunks = chunk_doc(meta, text)
     index_chunks(chunks)
-    return chunks
+
+    # Summary: cached by content hash — only calls Groq on first ingest
+    summary = get_or_create_summary(meta.get("doc_id", path.stem), path.name, text)
+
+    return {"chunks": chunks, "summary": summary}
 
 
 def ingest_directory(directory: Path) -> dict:
-    """Ingest all .md and .pdf files in a directory. Returns {filename: chunk_count}."""
-    files = list(directory.glob("*.md")) + list(directory.glob("*.pdf"))
-    summary = {}
+    """
+    Ingest all supported files (.md, .pdf, .txt) in a directory.
+    Returns {filename: {"chunk_count": int, "summary": str}}.
+    """
+    extensions = ["*.md", "*.pdf", "*.txt"]
+    files = []
+    for ext in extensions:
+        files.extend(directory.glob(ext))
+
+    summary_map = {}
     for f in files:
-        chunks = ingest_file(f)
-        summary[f.name] = len(chunks)
-        print(f"  [ok] {f.name} -> {len(chunks)} chunks")
-    return summary
+        result = ingest_file(f)
+        summary_map[f.name] = {
+            "chunk_count": len(result["chunks"]),
+            "summary": result["summary"],
+        }
+        print(f"  [ok] {f.name} -> {len(result['chunks'])} chunks")
+    return summary_map
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
@@ -301,8 +433,15 @@ if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent.parent / "data" / "demo"
     print(f"Ingesting: {target}")
     if target.is_dir():
-        summary = ingest_directory(target)
-        print(f"\nDone. Total chunks: {sum(summary.values())}", flush=True)
+        results = ingest_directory(target)
+        total = sum(v["chunk_count"] for v in results.values())
+        print(f"\nDone. Total chunks: {total}")
+        for fname, info in results.items():
+            if info["summary"]:
+                safe = info['summary'].encode('ascii', 'replace').decode('ascii')
+                print(f"\n  [{fname}]\n  {safe}")
     else:
-        chunks = ingest_file(target)
-        print(f"Done. {len(chunks)} chunks indexed.")
+        result = ingest_file(target)
+        print(f"Done. {len(result['chunks'])} chunks indexed.")
+        if result["summary"]:
+            print(f"\nSummary:\n{result['summary']}")
