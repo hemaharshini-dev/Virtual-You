@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Private data — never commit real docs
+data/private/
+
+# ChromaDB persistent store
+chroma_db/
+
+# Evals results (optional — commit if you want history in repo)
+# evals/results/
+
+# Env
+.env
+*.env
+
+# Node
+web/node_modules/
+web/dist/
+
+# OS
+.DS_Store
+Thumbs.db

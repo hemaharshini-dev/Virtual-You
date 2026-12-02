@@ -1,0 +1,151 @@
+Virtual You: Final Build Plan
+==============================
+
+One-liner: A private, searchable RAG system over your professional docs — hybrid retrieval, CI-gated evals, a beautiful React UI, and a live public demo.
+
+
+1. FEASIBILITY: YES, AT $0
+---------------------------
+Concern                              Reality                                      Decision
+Embeddings, BM25, reranking          Runs fine on CPU                             Fully local
+LLM on a free host                   HF Spaces free CPU can't run 7B at speed     Ollama locally; demo uses Groq free tier
+Faithfulness judging in CI           Free API quotas + slow CPUs                  Retrieval evals on every PR; faithfulness nightly or manual, cached
+Privacy                              Real resumes + public demo is risky           Two modes: Private (local, real data) and Public demo (synthetic only)
+Free-tier limits                     They change often                            Verify HF Spaces, Groq, GitHub Actions quotas before starting
+
+
+2. STACK
+--------
+Layer             Choice                                      Notes
+Backend           Python 3.11, FastAPI
+Parsing           pypdf, python-frontmatter
+Embeddings        bge-small-en-v1.5 (sentence-transformers)
+Vector store      ChromaDB (persistent)                       Replaces sqlite-vec — stable, battle-tested, zero cost
+Keyword search    SQLite FTS5 (BM25)
+Ranking           RRF → cross-encoder reranker                cross-encoder/ms-marco-MiniLM-L-6-v2, runs on CPU
+LLM               Ollama locally + Groq free tier for demo
+Evals             Custom harness + pytest
+Frontend          React, Vite, TypeScript, Tailwind, shadcn/ui, Recharts
+Packaging         Single Docker image (FastAPI serves built frontend)
+CI/CD             GitHub Actions, GHCR, HF Spaces
+Logging           SQLite (queries, results, thumbs up/down)
+
+
+3. ARCHITECTURE
+---------------
+Docs → parser → section-aware chunker (metadata: doc, section, version, date)
+     → ChromaDB (vectors) + SQLite FTS5 (BM25)
+     → query → BM25 + vector search → RRF → cross-encoder reranker
+     → top-k chunks → Groq/Ollama (forced citations / abstain)
+     → FastAPI → React UI
+
+The eval harness imports retrieve.py directly — measures exactly what users get.
+
+
+4. REPO STRUCTURE
+-----------------
+virtual-you/
+├── app/
+│   ├── ingest.py            # parse → chunk → ChromaDB + FTS5
+│   ├── retrieve.py          # BM25 + vector + RRF + reranker
+│   ├── generate.py          # prompt builder, Groq/Ollama adapter
+│   └── api.py               # FastAPI: /ingest /query /job-fit /evals/results
+├── web/
+│   ├── src/
+│   │   ├── pages/
+│   │   │   ├── Ask.tsx              # chat UI
+│   │   │   ├── JobFit.tsx           # JD ranker
+│   │   │   ├── Library.tsx          # doc upload + chunk preview
+│   │   │   └── EvalDashboard.tsx    # metrics dashboard
+│   │   └── components/
+│   └── ...vite config, tailwind, tsconfig
+├── data/
+│   ├── demo/                # synthetic persona docs (committed)
+│   └── private/             # your real docs (gitignored)
+├── evals/
+│   ├── golden.json          # 20 questions + expected source IDs
+│   ├── run_eval.py          # recall@1/3/5, MRR, abstention → results JSON
+│   ├── faithfulness.py      # claim judge via Groq, cached
+│   └── results/             # one JSON per run, read by /evals/results API
+├── .github/workflows/
+│   ├── eval-pr.yml          # retrieval evals on every PR
+│   ├── eval-nightly.yml     # faithfulness on 10 questions nightly
+│   └── deploy.yml           # push to GHCR, sync to HF Spaces
+├── Dockerfile
+└── README.md                # architecture diagram + experiment log
+
+
+5. BUILD PHASES (5 WEEKENDS)
+-----------------------------
+
+Weekend 1 — Ingestion + Retrieval
+- Synthetic corpus: 1 persona, 3 docs (resume v1, resume v2, project README)
+- ingest.py: parse → section-aware chunks → ChromaDB + FTS5
+- retrieve.py: dense-only → add BM25 → add RRF → add cross-encoder reranker
+- Done when: CLI query returns top-5 chunks with source filenames and scores
+
+Weekend 2 — Golden Set + Eval Harness
+- Write 20 golden questions: simple lookup, cross-doc, version-diff (v1 vs v2 resume), unanswerable
+- run_eval.py: recall@1/3/5, MRR, abstention accuracy → evals/results/<timestamp>.json
+- Run 3 logged experiments: 256 vs 512 token chunks, section vs sliding-window, reranker on/off
+- Done when: one command prints a results table, winner is clear, findings written in README
+
+Weekend 3 — Generation + Faithfulness
+- generate.py: system prompt forces [1][2] citations, abstains when top chunk score < threshold
+- Faithfulness: sentence-split answer → Groq judges each claim against cited chunks → cache results
+- Hand-label 20 answers, compute judge-vs-human agreement (simple % + Cohen's kappa)
+- Done when: citations appear, unanswerable questions abstain, agreement number is in README
+
+Weekend 4 — React UI
+- Ask page: centered input, streaming answer, citation chips [1][2], source panel with matched chunk highlighted, thumbs up/down
+- Library page: drag-drop upload, chunk count, chunk preview per doc
+- Job Fit page: JD textarea → ranked project cards with fit bars, matched skills, gaps, copyable draft bullets
+- Eval Dashboard page: recall@k line chart (Recharts), experiment comparison table, failures list — data from /evals/results API
+- Polish: dark/light mode, skeleton loaders, sample-query empty states, Demo mode banner, mobile layout
+- Done when: all four pages work end-to-end against the FastAPI backend
+
+Weekend 5 — Docker + CI + Deploy
+- Dockerfile: FastAPI serves Vite-built frontend as static files, single image
+- eval-pr.yml: run run_eval.py, fail if recall@5 drops >5% from baseline, post before/after table as PR comment
+- eval-nightly.yml: faithfulness on 10 questions (cached), saves result JSON
+- deploy.yml: push to GHCR, sync to HF Spaces
+- Done when: public URL works, a deliberately bad chunking commit fails CI (screenshot for README)
+
+
+6. UI DETAIL
+------------
+Ask:          Cmd+K trigger, streaming answer, [1][2] citation chips, source panel with highlight, thumbs up/down
+Job Fit:      JD on left, ranked project cards with fit bars + gaps + copyable bullets on right
+Library:      Drag-drop upload, chunk counts, chunk preview per doc
+Eval Dashboard: Recall@k over commits (line chart), experiment comparison table, failures list — this is the showpiece
+Polish:       Dark/light mode, skeleton loaders, empty states with sample queries, Demo mode banner, mobile-friendly
+
+
+7. RISKS AND MITIGATIONS
+-------------------------
+Risk                              Mitigation
+HF Space sleeps                   Loading state + optional cron ping
+Groq quota exhausted              Cache faithfulness results, per-IP rate limit, show chunks even if generation throttled
+Golden set quality                Review each question against corpus before locking — bad questions are worse than fewer
+Faithfulness judge unreliable     Report agreement with human labels, don't overclaim
+Prompt injection in uploads       Doc text is always data, never instructions; session-scoped uploads in demo
+Real data leaking                 data/private/ gitignored, excluded from Docker build context, never in the image
+Weekend 4 UI scope creep          Build Ask page first end-to-end, then add other pages
+
+
+8. HOW IT COVERS THE BULLETS
+------------------------------
+Bullet                          Evidence
+Search/recommender end to end   Hybrid BM25 + vector, RRF, cross-encoder reranker, Job Fit ranking
+RAG pipelines + LLM evals       Citations, abstention, golden set, recall/MRR/nDCG, faithfulness judge, CI gating
+Docker + cloud deploy           Single Docker image, GHCR, GitHub Actions, HF Spaces
+
+
+9. DEFINITION OF DONE
+----------------------
+- Public HF Spaces URL + public GitHub repo
+- README with architecture diagram + experiment log table (chunk size / strategy / reranker ablation with actual numbers)
+- Eval Dashboard showing recall@k history across commits
+- One CI failure screenshot (bad chunking change failing recall@5 gate)
+- Judge-vs-human agreement number reported honestly
+- 5 real queries from your own usage + what you learned from them

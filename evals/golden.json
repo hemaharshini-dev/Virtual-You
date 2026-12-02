@@ -1,0 +1,127 @@
+[
+  {
+    "id": "q01",
+    "type": "simple_lookup",
+    "question": "What company does Alex currently work at?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q02",
+    "type": "simple_lookup",
+    "question": "What is Alex's undergraduate degree and university?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q03",
+    "type": "simple_lookup",
+    "question": "What programming languages does Alex know?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q04",
+    "type": "simple_lookup",
+    "question": "What was Alex's role at Analytix Co?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q05",
+    "type": "simple_lookup",
+    "question": "What AUC did the churn prediction model achieve?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q06",
+    "type": "cross_doc",
+    "question": "What ML projects has Alex built and what were their results?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2", "movielens_readme"]
+  },
+  {
+    "id": "q07",
+    "type": "cross_doc",
+    "question": "What datasets has Alex worked with?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2", "movielens_readme"]
+  },
+  {
+    "id": "q08",
+    "type": "cross_doc",
+    "question": "What evaluation metrics has Alex used across projects?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2", "movielens_readme"]
+  },
+  {
+    "id": "q09",
+    "type": "cross_doc",
+    "question": "What is the NDCG@10 score for the MovieLens recommender?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2", "movielens_readme"]
+  },
+  {
+    "id": "q10",
+    "type": "cross_doc",
+    "question": "What serving infrastructure has Alex used for ML models?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2", "movielens_readme"]
+  },
+  {
+    "id": "q11",
+    "type": "version_diff",
+    "question": "What new skills did Alex add between resume versions?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q12",
+    "type": "version_diff",
+    "question": "What new projects appear in Alex's latest resume that were not in the earlier version?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q13",
+    "type": "version_diff",
+    "question": "How did Alex's job title change between resume versions?",
+    "expected_doc_ids": ["alex_resume_v1", "alex_resume_v2"]
+  },
+  {
+    "id": "q14",
+    "type": "version_diff",
+    "question": "What LLM-related experience does Alex have in the most recent resume?",
+    "expected_doc_ids": ["alex_resume_v2"]
+  },
+  {
+    "id": "q15",
+    "type": "version_diff",
+    "question": "What recommendation model architecture change is described in the latest resume?",
+    "expected_doc_ids": ["alex_resume_v2"]
+  },
+  {
+    "id": "q16",
+    "type": "unanswerable",
+    "question": "What is Alex's current salary?",
+    "expected_doc_ids": [],
+    "expected_abstain": true
+  },
+  {
+    "id": "q17",
+    "type": "unanswerable",
+    "question": "What is Alex's home address?",
+    "expected_doc_ids": [],
+    "expected_abstain": true
+  },
+  {
+    "id": "q18",
+    "type": "unanswerable",
+    "question": "Has Alex ever worked at Google or Meta?",
+    "expected_doc_ids": [],
+    "expected_abstain": true
+  },
+  {
+    "id": "q19",
+    "type": "unanswerable",
+    "question": "What is Alex's GPA?",
+    "expected_doc_ids": [],
+    "expected_abstain": true
+  },
+  {
+    "id": "q20",
+    "type": "unanswerable",
+    "question": "What certifications does Alex hold?",
+    "expected_doc_ids": [],
+    "expected_abstain": true
+  }
+]

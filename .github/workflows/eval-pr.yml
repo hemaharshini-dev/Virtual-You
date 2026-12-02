@@ -1,0 +1,75 @@
+name: Retrieval Evals (PR)
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Ingest demo corpus
+        working-directory: app
+        run: python ingest.py ../data/demo
+
+      - name: Run retrieval eval
+        working-directory: evals
+        run: python run_eval.py --label "pr-${{ github.event.pull_request.number }}"
+
+      - name: Check recall@5 threshold
+        id: check
+        working-directory: evals
+        run: |
+          python - <<'EOF'
+          import json, sys
+          from pathlib import Path
+          results = sorted(Path("results").glob("*.json"))
+          if len(results) < 1:
+              print("No results found"); sys.exit(1)
+          latest = json.loads(results[-1].read_text())
+          r5 = latest["metrics"]["recall@5"]
+          print(f"recall@5 = {r5}")
+          # Fail if recall@5 drops below 0.60 (adjust after baseline is established)
+          if r5 < 0.60:
+              print(f"::error::recall@5 {r5} is below threshold 0.60")
+              sys.exit(1)
+          EOF
+
+      - name: Post results as PR comment
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const resultsDir = 'evals/results';
+            const files = fs.readdirSync(resultsDir).filter(f => f.endsWith('.json') && !f.startsWith('faithfulness')).sort();
+            if (!files.length) return;
+            const latest = JSON.parse(fs.readFileSync(path.join(resultsDir, files[files.length - 1])));
+            const m = latest.metrics;
+            const body = [
+              `## Retrieval Eval Results — PR #${{ github.event.pull_request.number }}`,
+              `| Metric | Score |`,
+              `|--------|-------|`,
+              `| recall@1 | ${m['recall@1']} |`,
+              `| recall@3 | ${m['recall@3']} |`,
+              `| recall@5 | ${m['recall@5']} |`,
+              `| MRR | ${m['mrr']} |`,
+              `| abstention accuracy | ${m['abstention_accuracy'] ?? 'n/a'} |`,
+            ].join('\n');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });

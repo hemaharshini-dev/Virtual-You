@@ -1,0 +1,147 @@
+Virtual You: Further Scope (Post-V1)
+======================================
+
+These are extensions to build after the core project (final_plan.txt) is fully done and deployed.
+Each item is self-contained — pick any one as a next sprint without breaking what exists.
+
+
+1. JOB FIT RANKER (if not built in V1)
+----------------------------------------
+What: Paste a job description → system ranks your projects by fit, lists skill gaps, drafts resume bullets with citations.
+Why it matters: Turns the project from a Q&A tool into something with a concrete use case interviewers immediately understand.
+How:
+- Embed the JD, cosine-compare against per-project chunk embeddings
+- Score = weighted sum of semantic similarity + keyword overlap (skills, tools)
+- Return ranked project cards: fit score bar, matched skills, missing skills, 2-3 copyable bullet drafts
+Stack additions: none — reuses retrieve.py and generate.py
+Effort: 1 weekend
+
+
+2. MULTI-USER / BRING YOUR OWN DOCS
+--------------------------------------
+What: Let anyone upload their own resume/docs and get their own private RAG session.
+Why it matters: Turns it into a real product, not just a personal tool. Gives you real usage data.
+How:
+- Session-scoped ChromaDB collections (one per upload session, TTL-deleted after 24h)
+- File size + page count limits to prevent abuse
+- Demo mode banner makes it clear data is ephemeral
+- No auth needed for demo; add Clerk or Supabase Auth if you want persistent accounts
+Stack additions: session management in FastAPI, background cleanup job
+Effort: 1 weekend
+Risk: Prompt injection from uploaded docs — already mitigated (treat doc text as data, never instructions)
+
+
+3. QUERY ANALYTICS + LEARNING LOOP
+-------------------------------------
+What: Surface patterns from logged queries to improve the golden set and chunking strategy over time.
+Why it matters: Closes the loop — real usage improves the system, and you can report this honestly.
+How:
+- Log every query, top-k results, thumbs up/down to SQLite (already planned)
+- Weekly script: cluster queries by embedding similarity, surface top-10 unanswered or low-confidence queries
+- Promote interesting logged queries into golden.json with human-labeled expected sources
+- Track thumbs up/down rate per chunk — demote consistently-downvoted chunks in reranking
+Stack additions: a simple clustering script (sklearn KMeans or HDBSCAN), a review UI tab
+Effort: 1 weekend for clustering + promotion flow; ongoing for curation
+
+
+4. VERSIONED DOCUMENT DIFFING
+--------------------------------
+What: When you upload a new resume version, show what changed — which chunks are new, removed, or modified — and how retrieval results shift.
+Why it matters: Demonstrates you understand the full data pipeline, not just the query side. Strong talking point.
+How:
+- Hash chunks at ingest time, store in SQLite with doc version metadata
+- On re-ingest of same doc: diff old vs new chunk hashes, tag as added/removed/modified
+- UI: a diff view in the Library page showing chunk-level changes
+- Eval: re-run golden set after each re-ingest, show recall delta in the dashboard
+Stack additions: difflib or a simple hash-based diff, version metadata already in the chunker
+Effort: 1 weekend
+
+
+5. STREAMING CITATIONS WITH GROUNDING
+----------------------------------------
+What: Stream the LLM answer token-by-token and highlight the source chunk in the panel in real time as each citation is referenced.
+Why it matters: Pure UI polish, but it's the kind of thing that makes people say "whoa" in a demo.
+How:
+- FastAPI SSE (Server-Sent Events) endpoint for streaming
+- Parse citation tokens [1], [2] as they stream, emit a side-channel event to highlight the corresponding source panel entry
+- React: useEventSource hook, animate the source card highlight on citation emit
+Stack additions: SSE in FastAPI (already supported), EventSource in React
+Effort: 1 weekend
+
+
+6. EVAL DASHBOARD V2 — EXPERIMENT COMPARISON
+----------------------------------------------
+What: Select any two runs from evals/results/ and get a side-by-side diff — which questions regressed, which improved, what changed.
+Why it matters: This is what a real ML team does. Showing you built this tooling is a strong signal.
+How:
+- /evals/results API already returns per-run JSON
+- Add a run-picker UI (two dropdowns), diff the per-question results
+- Highlight regressions in red, improvements in green, unchanged in grey
+- Export diff as markdown for the README experiment log
+Stack additions: diff logic in the API, run-picker component in EvalDashboard.tsx
+Effort: half a weekend
+
+
+7. RERANKER FINE-TUNING ON YOUR OWN DATA
+------------------------------------------
+What: Fine-tune the cross-encoder reranker on your golden set (query, positive chunk, negative chunk triples).
+Why it matters: Demonstrates you can go beyond off-the-shelf models. Even a small improvement with a tiny dataset is a good story.
+How:
+- Generate triples from golden.json: (question, expected source chunk, random non-source chunk)
+- Fine-tune cross-encoder/ms-marco-MiniLM-L-6-v2 with sentence-transformers CrossEncoderTrainer
+- Compare fine-tuned vs base reranker on the golden set, report delta
+- Keep both checkpoints, let the eval dashboard compare them
+Stack additions: sentence-transformers training API, a training script in evals/
+Effort: 1 weekend (training is fast on a small dataset, even on CPU)
+Note: Even if the improvement is small, the process is the story
+
+
+8. KNOWLEDGE GRAPH LAYER
+--------------------------
+What: Extract entities (skills, companies, projects, dates) from your docs and build a lightweight knowledge graph alongside the vector index.
+Why it matters: Enables structured queries like "what did I work on at company X" that pure semantic search handles poorly.
+How:
+- spaCy or GLiNER for entity extraction at ingest time
+- Store entity → chunk mappings in SQLite
+- At query time: detect entity mentions in the query, boost chunks that contain those entities before RRF
+- Optional: visualize the graph in the UI with a simple force-directed layout (d3-force or react-force-graph)
+Stack additions: spaCy (free, local), d3-force for visualization
+Effort: 2 weekends
+
+
+9. VOICE INPUT + AUDIO ANSWERS
+---------------------------------
+What: Speak your query, get a spoken answer back.
+Why it matters: Accessibility + novelty. Good demo moment.
+How:
+- Web Speech API for voice input (free, browser-native, no API key)
+- ElevenLabs free tier or browser SpeechSynthesis for TTS output
+- Toggle in the Ask page UI
+Stack additions: Web Speech API (zero cost), optional ElevenLabs free tier
+Effort: half a weekend for basic version
+
+
+10. EXPORT + SHARE
+-------------------
+What: Export a conversation (questions + answers + citations) as a PDF or shareable link.
+Why it matters: Makes the tool useful beyond the demo — someone could actually use this to prep for interviews.
+How:
+- PDF: react-pdf or a simple print stylesheet
+- Shareable link: store conversation in SQLite with a UUID, expose a /share/:id route
+- Shared view is read-only, shows the conversation with citations
+Stack additions: react-pdf or print CSS, one new API route
+Effort: half a weekend
+
+
+PRIORITY ORDER (suggested)
+----------------------------
+1. Job Fit Ranker          — highest signal-to-effort ratio if not in V1
+2. Eval Dashboard V2       — fast to build, strong ML credibility
+3. Multi-user / BYOD       — turns it into a real product
+4. Versioned Doc Diffing   — strong pipeline story
+5. Streaming Citations     — best demo moment
+6. Query Analytics         — closes the learning loop
+7. Reranker Fine-tuning    — strongest ML depth signal
+8. Knowledge Graph         — most complex, highest upside
+9. Voice Input             — fun, low effort
+10. Export + Share         — practical utility
