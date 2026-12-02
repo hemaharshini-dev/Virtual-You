@@ -83,7 +83,8 @@ python faithfulness.py --questions 10
 
 | Date | Label | recall@1 | recall@3 | recall@5 | MRR | Notes |
 |------|-------|----------|----------|----------|-----|-------|
-| — | baseline | — | — | — | — | To be filled after Weekend 2 |
+| 2026-12-02 | reranker=on (baseline) | 0.5111 | 0.9333 | 0.9556 | 1.0000 | Section-aware chunking, 400 tok chunks, bge-small-en-v1.5 |
+| 2026-12-02 | reranker=off | 0.3778 | 0.3778 | 0.4889 | 0.8667 | Reranker adds +0.47 recall@5. Version-diff questions fail without it. |
 
 ## Docker
 

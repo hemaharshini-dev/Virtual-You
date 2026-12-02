@@ -56,7 +56,7 @@ def split_into_claims(answer: str) -> list[str]:
 
 def judge_claim(claim: str, chunks: list[dict], cache: dict) -> str:
     sources_text = "\n\n".join(
-        f"[{i+1}] {c['doc_id']} › {c['section']}\n{c['text'][:400]}"
+        f"[{i+1}] {c['doc_id']} > {c['section']}\n{c['text'][:400]}"
         for i, c in enumerate(chunks)
     )
     key = cache_key(claim, sources_text)
@@ -118,7 +118,7 @@ def evaluate_faithfulness(questions: list[str]) -> dict:
             "verdicts": verdicts,
             "score": round(score, 4) if score is not None else None,
         })
-        print(f"  ✓ {question[:60]}  → score: {score:.2f}" if score else f"  - {question[:60]}  → abstained")
+        print(f"  [ok] {question[:60]}  -> score: {score:.2f}" if score else f"  [-] {question[:60]}  -> abstained")
 
     scored = [r for r in results if r["score"] is not None]
     avg_score = round(sum(r["score"] for r in scored) / len(scored), 4) if scored else None

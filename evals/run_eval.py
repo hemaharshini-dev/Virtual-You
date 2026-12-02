@@ -25,10 +25,15 @@ RESULTS_DIR.mkdir(exist_ok=True)
 
 
 def recall_at_k(retrieved_ids: list[str], expected_ids: list[str], k: int) -> float:
+    """
+    Recall@k: fraction of expected doc_ids that appear in the top-k retrieved doc_ids.
+    Capped at 1.0 — a doc appearing multiple times in top-k still counts once.
+    """
     if not expected_ids:
         return 1.0  # unanswerable — handled separately
-    hits = sum(1 for cid in retrieved_ids[:k] if cid in expected_ids)
-    return hits / len(expected_ids)
+    retrieved_set = set(retrieved_ids[:k])
+    hits = sum(1 for doc_id in expected_ids if doc_id in retrieved_set)
+    return min(hits / len(expected_ids), 1.0)
 
 
 def reciprocal_rank(retrieved_ids: list[str], expected_ids: list[str]) -> float:
@@ -110,16 +115,16 @@ def run_eval(use_reranker: bool = True, label: str = "") -> dict:
 
 def print_table(run: dict) -> None:
     m = run["metrics"]
-    print(f"\n{'─'*50}")
+    print(f"\n{'='*50}")
     print(f"  Run: {run['label']}  ({run['timestamp'][:19]})")
-    print(f"{'─'*50}")
+    print(f"{'='*50}")
     print(f"  recall@1   {m['recall@1']:.4f}")
     print(f"  recall@3   {m['recall@3']:.4f}")
     print(f"  recall@5   {m['recall@5']:.4f}")
     print(f"  MRR        {m['mrr']:.4f}")
     if m["abstention_accuracy"] is not None:
         print(f"  abstention {m['abstention_accuracy']:.4f}")
-    print(f"{'─'*50}\n")
+    print(f"{'='*50}\n")
 
     failures = [q for q in run["per_question"] if q.get("recall@5", 1.0) == 0.0]
     if failures:
