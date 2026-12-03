@@ -3,6 +3,7 @@ name: Deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -14,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ── Build and push Docker image to GHCR ──────────────────────────────
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -21,26 +23,56 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
         uses: docker/build-push-action@v5
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/virtual-you:latest
+          # Pass GROQ_API_KEY as build arg so demo corpus gets summarised at build time
+          build-args: |
+            GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/virtual-you:latest
+            ghcr.io/${{ github.repository_owner }}/virtual-you:${{ github.sha }}
+          # Cache layers between builds — speeds up subsequent pushes significantly
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
+      # ── Sync to Hugging Face Spaces ───────────────────────────────────────
       - name: Sync to Hugging Face Spaces
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ secrets.HF_SPACE_ID }}
         run: |
           pip install huggingface_hub
           python - <<'EOF'
-          from huggingface_hub import HfApi
           import os
+          from huggingface_hub import HfApi
+
           api = HfApi(token=os.environ["HF_TOKEN"])
+          space_id = os.environ["HF_SPACE_ID"]
+
           api.upload_folder(
               folder_path=".",
-              repo_id="${{ secrets.HF_SPACE_ID }}",
+              repo_id=space_id,
               repo_type="space",
-              ignore_patterns=["data/private/*", "chroma_db/*", ".git/*", "web/node_modules/*"],
+              ignore_patterns=[
+                  # Never upload private data or secrets
+                  "data/private/*",
+                  ".env",
+                  # Local indexes — rebuilt in the Space
+                  "chroma_db/*",
+                  "fts.db",
+                  # Dev artifacts
+                  ".git/*",
+                  "web/node_modules/*",
+                  "__pycache__/*",
+                  "*.pyc",
+                  ".venv/*",
+              ],
           )
+          print(f"Synced to {space_id}")
           EOF

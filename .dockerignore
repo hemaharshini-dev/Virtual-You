@@ -1,0 +1,33 @@
+# Private data — never in the image
+data/private/
+
+# Local indexes — rebuilt at image build time
+chroma_db/
+fts.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+web/node_modules/
+
+# Git
+.git/
+.gitignore
+
+# Env — secrets never baked into image
+.env
+
+# Docs — but keep requirements.txt
+docs/
+README*.md
+plan*.txt
+final_plan.txt
+further_scope.txt
+
+# OS
+.DS_Store
+Thumbs.db

@@ -10,8 +10,12 @@ build/
 # Private data — never commit real docs
 data/private/
 
-# ChromaDB persistent store
+# ChromaDB persistent store — rebuilt on ingest, never commit
 chroma_db/
+
+# SQLite indexes — rebuilt on ingest
+fts.db
+faithfulness_cache.json
 
 # Evals results (optional — commit if you want history in repo)
 # evals/results/

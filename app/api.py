@@ -34,14 +34,14 @@ EVALS_RESULTS_DIR = Path(__file__).parent.parent / "evals" / "results"
 
 # ── /ingest ───────────────────────────────────────────────────────────────────
 
-@app.post("/ingest/demo")
+@app.post("/api/ingest/demo")
 def ingest_demo():
     """Ingest the demo corpus (synthetic persona docs)."""
     results = ingest_directory(DEMO_DATA_DIR)
     return {"status": "ok", "files": results}
 
 
-@app.post("/ingest/upload")
+@app.post("/api/ingest/upload")
 async def ingest_upload(file: UploadFile = File(...)):
     """Upload and ingest a single .md, .pdf, or .txt file."""
     suffix = Path(file.filename).suffix
@@ -60,7 +60,7 @@ async def ingest_upload(file: UploadFile = File(...)):
     }
 
 
-@app.get("/library/summaries")
+@app.get("/api/library/summaries")
 def library_summaries():
     """Return all cached doc summaries for the Library page."""
     return get_all_summaries()
@@ -75,7 +75,7 @@ class QueryRequest(BaseModel):
     backend: str = "auto"
 
 
-@app.post("/query")
+@app.post("/api/query")
 def query(req: QueryRequest):
     result = retrieve(req.query, top_k=req.top_k)
     chunks = result["chunks"]
@@ -113,7 +113,7 @@ def query(req: QueryRequest):
 
 # ── /evals/results ────────────────────────────────────────────────────────────
 
-@app.get("/evals/results")
+@app.get("/api/evals/results")
 def evals_results():
     """Return all eval run results for the dashboard."""
     if not EVALS_RESULTS_DIR.exists():
@@ -124,7 +124,7 @@ def evals_results():
     return runs
 
 
-@app.get("/evals/results/latest")
+@app.get("/api/evals/results/latest")
 def evals_latest():
     files = sorted(EVALS_RESULTS_DIR.glob("*.json")) if EVALS_RESULTS_DIR.exists() else []
     if not files:
@@ -136,7 +136,17 @@ def evals_latest():
 
 WEB_DIST = Path(__file__).parent.parent / "web" / "dist"
 if WEB_DIST.exists():
-    app.mount("/", StaticFiles(directory=str(WEB_DIST), html=True), name="static")
+    from fastapi.responses import FileResponse
+    app.mount("/assets", StaticFiles(directory=str(WEB_DIST / "assets")), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(404)
+        file = WEB_DIST / full_path
+        if file.is_file():
+            return FileResponse(file)
+        return FileResponse(WEB_DIST / "index.html")
 
 
 if __name__ == "__main__":
