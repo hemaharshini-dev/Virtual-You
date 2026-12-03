@@ -56,7 +56,8 @@ def _generate_groq(messages: list[dict], stream: bool = False):
         messages=messages,
         stream=stream,
         temperature=0.2,
-        max_tokens=512,
+        max_completion_tokens=1024,
+        reasoning_effort="low",
     )
     if stream:
         for chunk in response:

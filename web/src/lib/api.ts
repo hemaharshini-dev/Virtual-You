@@ -5,9 +5,10 @@ const BASE = "/api";
 // ── query (streaming SSE) ────────────────────────────────────────────────────
 
 export interface StreamEvent {
-  type: "sources" | "token" | "done";
+  type: "sources" | "token" | "error" | "done";
   sources?: Source[];
   text?: string;
+  message?: string;
   low_confidence?: boolean;
 }
 
@@ -45,24 +46,50 @@ export async function* streamQuery(
 
 // ── ingest ───────────────────────────────────────────────────────────────────
 
-export async function ingestDemo() {
-  const res = await fetch(`${BASE}/ingest/demo`, { method: "POST" });
-  return res.json();
-}
-
 export async function uploadFile(file: File) {
   const form = new FormData();
   form.append("file", file);
   const res = await fetch(`${BASE}/ingest/upload`, { method: "POST", body: form });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json() as Promise<{ filename: string; chunks: number; summary: string }>;
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(`Server error (${res.status})`);
+  }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail ?? `Server error (${res.status})`);
+  return data as { doc_id: string; filename: string; chunks: number; summary: string };
 }
 
 // ── library ──────────────────────────────────────────────────────────────────
 
 export async function fetchSummaries(): Promise<DocSummary[]> {
-  const res = await fetch(`${BASE}/library/summaries`);
-  return res.json();
+  try {
+    const res = await fetch(`${BASE}/library/summaries`);
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function renameDoc(doc_id: string, filename: string) {
+  const res = await fetch(`${BASE}/library/rename`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ doc_id, filename }),
+  });
+  if (!res.ok) throw new Error("Rename failed");
+}
+
+export async function deleteDoc(doc_id: string) {
+  const res = await fetch(`${BASE}/library/delete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ doc_id }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail ?? "Delete failed");
+  }
 }
 
 // ── evals ────────────────────────────────────────────────────────────────────

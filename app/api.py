@@ -1,25 +1,29 @@
 """
 api.py — FastAPI: /ingest  /query  /evals/results
+Routes are registered on an APIRouter and included at both / and /api
+so they work in local dev (Vite proxy strips /api) and Docker (no proxy).
 """
 
 import json
-import tempfile
+import logging
+from uuid import uuid4
 from pathlib import Path
 
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent.parent / ".env")
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import APIRouter, BackgroundTasks, FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ingest import ingest_file, ingest_directory, get_all_summaries
+from ingest import ingest_file, ingest_directory, get_all_summaries, generate_and_save_summary, delete_document
 from retrieve import retrieve
 from generate import generate
 
 app = FastAPI(title="Virtual You API")
+logger = logging.getLogger(__name__)
 
 app.add_middleware(
     CORSMiddleware,
@@ -28,42 +32,90 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+router = APIRouter()
+
 DEMO_DATA_DIR = Path(__file__).parent.parent / "data" / "demo"
+LIBRARY_FILES_DIR = Path(__file__).parent.parent / "data" / "private" / "library"
 EVALS_RESULTS_DIR = Path(__file__).parent.parent / "evals" / "results"
 
 
 # ── /ingest ───────────────────────────────────────────────────────────────────
 
-@app.post("/api/ingest/demo")
+@router.post("/ingest/demo")
 def ingest_demo():
-    """Ingest the demo corpus (synthetic persona docs)."""
     results = ingest_directory(DEMO_DATA_DIR)
     return {"status": "ok", "files": results}
 
 
-@app.post("/api/ingest/upload")
-async def ingest_upload(file: UploadFile = File(...)):
-    """Upload and ingest a single .md, .pdf, or .txt file."""
-    suffix = Path(file.filename).suffix
+@router.post("/ingest/upload")
+async def ingest_upload(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+    filename = file.filename or "upload"
+    suffix = Path(filename).suffix.lower()
     if suffix not in {".md", ".pdf", ".txt"}:
         raise HTTPException(400, "Only .md, .pdf, and .txt files are supported.")
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(await file.read())
-        tmp_path = Path(tmp.name)
-    result = ingest_file(tmp_path)
-    tmp_path.unlink(missing_ok=True)
+    # Keep the original upload in the ignored private-data directory so it
+    # remains available after navigating away from the Library page or restart.
+    safe_filename = Path(filename.replace("\\", "/")).name
+    stored_path = LIBRARY_FILES_DIR / f"{uuid4().hex}_{Path(safe_filename).stem}{suffix}"
+    LIBRARY_FILES_DIR.mkdir(parents=True, exist_ok=True)
+    stored_path.write_bytes(await file.read())
+    try:
+        result = ingest_file(
+            stored_path,
+            display_name=filename,
+            defer_summary=True,
+            stored_name=stored_path.name,
+        )
+    except Exception:
+        stored_path.unlink(missing_ok=True)
+        raise
+    background_tasks.add_task(
+        generate_and_save_summary,
+        result["doc_id"],
+        filename,
+        result["summary_text"],
+        stored_path.name,
+    )
     return {
         "status":   "ok",
-        "filename": file.filename,
+        "doc_id":  result["doc_id"],
+        "filename": filename,
         "chunks":   len(result["chunks"]),
         "summary":  result["summary"],
     }
 
 
-@app.get("/api/library/summaries")
+@router.get("/library/summaries")
 def library_summaries():
-    """Return all cached doc summaries for the Library page."""
     return get_all_summaries()
+
+
+class RenameRequest(BaseModel):
+    doc_id: str
+    filename: str
+
+
+class DeleteRequest(BaseModel):
+    doc_id: str
+
+
+@router.post("/library/rename")
+def library_rename(req: RenameRequest):
+    import sqlite3
+    conn = sqlite3.connect(str(Path(__file__).parent.parent / "fts.db"))
+    conn.execute("UPDATE doc_summaries SET filename=? WHERE doc_id=?", (req.filename, req.doc_id))
+    conn.execute("UPDATE library_docs SET filename=? WHERE doc_id=?", (req.filename, req.doc_id))
+    conn.commit()
+    conn.close()
+    return {"status": "ok"}
+
+
+@router.post("/library/delete")
+def library_delete(req: DeleteRequest):
+    # Deletion is idempotent: clean any remaining index rows even when an
+    # older upload has no library_docs row, and let the UI remove its card.
+    delete_document(req.doc_id)
+    return {"status": "ok"}
 
 
 # ── /query ────────────────────────────────────────────────────────────────────
@@ -75,7 +127,7 @@ class QueryRequest(BaseModel):
     backend: str = "auto"
 
 
-@app.post("/api/query")
+@router.post("/query")
 def query(req: QueryRequest):
     result = retrieve(req.query, top_k=req.top_k)
     chunks = result["chunks"]
@@ -94,37 +146,36 @@ def query(req: QueryRequest):
 
     if req.stream:
         def event_stream():
-            # First emit sources as a metadata event
             yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
-            for token in generate(req.query, chunks, low_confidence, stream=True, backend=req.backend):
-                yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+            has_answer_text = False
+            try:
+                for token in generate(req.query, chunks, low_confidence, stream=True, backend=req.backend):
+                    if token:
+                        has_answer_text = True
+                        yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+                if not has_answer_text:
+                    yield f"data: {json.dumps({'type': 'error', 'message': 'The model finished without returning answer text. Check the API terminal for details.'})}\n\n"
+            except Exception:
+                logger.exception("Answer generation failed")
+                yield f"data: {json.dumps({'type': 'error', 'message': 'Answer generation failed. Check the API terminal for details.'})}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'low_confidence': low_confidence})}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
-    # Non-streaming
     answer = "".join(generate(req.query, chunks, low_confidence, stream=False, backend=req.backend))
-    return {
-        "answer":         answer,
-        "sources":        sources,
-        "low_confidence": low_confidence,
-    }
+    return {"answer": answer, "sources": sources, "low_confidence": low_confidence}
 
 
 # ── /evals/results ────────────────────────────────────────────────────────────
 
-@app.get("/api/evals/results")
+@router.get("/evals/results")
 def evals_results():
-    """Return all eval run results for the dashboard."""
     if not EVALS_RESULTS_DIR.exists():
         return []
-    runs = []
-    for f in sorted(EVALS_RESULTS_DIR.glob("*.json")):
-        runs.append(json.loads(f.read_text()))
-    return runs
+    return [json.loads(f.read_text()) for f in sorted(EVALS_RESULTS_DIR.glob("*.json"))]
 
 
-@app.get("/api/evals/results/latest")
+@router.get("/evals/results/latest")
 def evals_latest():
     files = sorted(EVALS_RESULTS_DIR.glob("*.json")) if EVALS_RESULTS_DIR.exists() else []
     if not files:
@@ -132,7 +183,11 @@ def evals_latest():
     return json.loads(files[-1].read_text())
 
 
-# ── serve built frontend (production) ────────────────────────────────────────
+# Include routes at /api — matches both local dev (Vite forwards /api as-is) and Docker
+app.include_router(router, prefix="/api")
+
+
+# ── serve built frontend (production only) ───────────────────────────────────
 
 WEB_DIST = Path(__file__).parent.parent / "web" / "dist"
 if WEB_DIST.exists():

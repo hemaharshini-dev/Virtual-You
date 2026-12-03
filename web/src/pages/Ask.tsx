@@ -1,19 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import ReactMarkdown from "react-markdown";
-import { Send, ThumbsUp, ThumbsDown, Sparkles } from "lucide-react";
-import { streamQuery } from "@/lib/api";
+import { Send, ThumbsUp, ThumbsDown, Sparkles, BookOpen } from "lucide-react";
+import { streamQuery, fetchSummaries } from "@/lib/api";
 import type { Message, Source } from "@/lib/types";
 import { CitationChip } from "@/components/CitationChip";
 import { SourcePanel } from "@/components/SourcePanel";
 import { Button } from "@/components/Button";
 import { cn } from "@/lib/utils";
-
-const SAMPLE_QUERIES = [
-  "What ML projects has Alex worked on?",
-  "What changed between resume versions?",
-  "What is Alex's experience with recommendation systems?",
-  "What evaluation metrics has Alex used?",
-];
 
 // Parse [1][2] citation markers out of answer text and render as chips
 function AnswerContent({
@@ -56,8 +48,15 @@ export function AskPage() {
   const [loading, setLoading] = useState(false);
   const [activeSources, setActiveSources] = useState<Source[]>([]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [hasDocuments, setHasDocuments] = useState<boolean | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    fetchSummaries()
+      .then((s) => setHasDocuments(s.length > 0))
+      .catch(() => setHasDocuments(false));
+  }, []);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -128,6 +127,13 @@ export function AskPage() {
                 m.id === assistantId ? { ...m, content: fullContent } : m
               )
             );
+          } else if (event.type === "error") {
+            fullContent = event.message ?? "Answer generation failed.";
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, content: fullContent } : m
+              )
+            );
           } else if (event.type === "done") {
             setMessages((prev) =>
               prev.map((m) =>
@@ -138,11 +144,20 @@ export function AskPage() {
             );
           }
         }
+        if (!fullContent.trim()) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? { ...m, content: "The model returned no answer text. Check the API terminal for details." }
+                : m
+            )
+          );
+        }
       } catch (err) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: "Something went wrong. Is the API running?" }
+              ? { ...m, content: err instanceof Error ? `Answer generation failed: ${err.message}` : "Answer generation failed. Check the API terminal for details." }
               : m
           )
         );
@@ -167,34 +182,34 @@ export function AskPage() {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
           {messages.length === 0 && (
-            // Empty state with sample queries
-            <div className="flex flex-col items-center justify-center h-full gap-6 text-center">
+            <div className="flex flex-col items-center justify-center h-full gap-4 text-center">
               <div className="w-12 h-12 rounded-2xl bg-[var(--color-primary)]/15 flex items-center justify-center">
                 <Sparkles size={22} className="text-[var(--color-primary)]" />
               </div>
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--color-text)]">
-                  Ask anything about your docs
-                </h2>
-                <p className="text-sm text-[var(--color-text-muted)] mt-1">
-                  Press{" "}
-                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-xs">
-                    ⌘K
-                  </kbd>{" "}
-                  to focus
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2 max-w-lg w-full">
-                {SAMPLE_QUERIES.map((q) => (
-                  <button
-                    key={q}
-                    onClick={() => submit(q)}
-                    className="text-left p-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-surface-2)] transition-all text-sm text-[var(--color-text-muted)]"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
+              {hasDocuments === false ? (
+                <div className="flex flex-col items-center gap-2">
+                  <BookOpen size={18} className="text-[var(--color-text-muted)]" />
+                  <p className="text-sm font-medium text-[var(--color-text)]">
+                    No documents in your library yet
+                  </p>
+                  <p className="text-xs text-[var(--color-text-muted)] max-w-xs">
+                    Upload your files in the Library tab first, then come back to ask questions.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <h2 className="text-lg font-semibold text-[var(--color-text)]">
+                    Ask anything about your docs
+                  </h2>
+                  <p className="text-sm text-[var(--color-text-muted)] mt-1">
+                    Press{" "}
+                    <kbd className="px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-xs">
+                      Ctrl+K
+                    </kbd>{" "}
+                    to focus
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -278,14 +293,15 @@ export function AskPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask about your docs… (⌘K)"
+              placeholder={hasDocuments === false ? "Upload documents in Library first…" : "Ask about your docs… (Ctrl+K)"}
+              disabled={hasDocuments === false}
               rows={1}
               className="flex-1 resize-none bg-[var(--color-surface-2)] border border-[var(--color-border)] rounded-[var(--radius-md)] px-4 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary)] transition-colors max-h-32 overflow-y-auto"
               style={{ fieldSizing: "content" } as React.CSSProperties}
             />
             <Button
               onClick={() => submit(input)}
-              disabled={!input.trim() || loading}
+              disabled={!input.trim() || loading || hasDocuments === false}
               size="md"
               className="shrink-0"
             >

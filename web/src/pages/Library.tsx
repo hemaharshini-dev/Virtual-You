@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { Upload, FileText, File, FileType, Loader2, RefreshCw } from "lucide-react";
-import { uploadFile, fetchSummaries, ingestDemo } from "@/lib/api";
+import { Upload, FileText, File, FileType, Loader2, Pencil, Trash2, Check, X } from "lucide-react";
+import { uploadFile, fetchSummaries, renameDoc, deleteDoc } from "@/lib/api";
 import type { DocSummary } from "@/lib/types";
-import { Button } from "@/components/Button";
 import { cn } from "@/lib/utils";
 
 const FILE_ICONS: Record<string, React.ReactNode> = {
@@ -19,12 +18,22 @@ function fileExt(filename: string) {
 export function LibraryPage() {
   const [summaries, setSummaries] = useState<DocSummary[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [loadingDemo, setLoadingDemo] = useState(false);
   const [uploadResult, setUploadResult] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [loadingDocs, setLoadingDocs] = useState(true);
 
   const load = useCallback(async () => {
-    const data = await fetchSummaries();
-    setSummaries(data);
+    setLoadingDocs(true);
+    try {
+      const data = await fetchSummaries();
+      setSummaries(data);
+    } catch {
+      // Keep the current list if the library refresh fails.
+    } finally {
+      setLoadingDocs(false);
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -37,15 +46,51 @@ export function LibraryPage() {
       // Upload files sequentially so summaries don't race
       for (const file of accepted) {
         const res = await uploadFile(file);
+        setSummaries((current) => [
+          {
+            doc_id: res.doc_id,
+            filename: res.filename,
+            summary: res.summary,
+            created_at: new Date().toISOString(),
+          },
+          ...current.filter((doc) => doc.doc_id !== res.doc_id),
+        ]);
         setUploadResult(`${res.filename} — ${res.chunks} chunks indexed`);
       }
-      await load();
     } catch (e: any) {
       setUploadResult(`Error: ${e.message}`);
     } finally {
       setUploading(false);
+      // Reconcile the list without keeping the upload indicator active.
+      void load();
     }
   }, [load]);
+
+  const handleRename = async (doc_id: string) => {
+    if (!renameValue.trim()) return;
+    await renameDoc(doc_id, renameValue.trim());
+    setRenamingId(null);
+    await load();
+  };
+
+  const handleDelete = async (doc: DocSummary) => {
+    if (!window.confirm(`Delete "${doc.filename}" and all of its indexed data?`)) return;
+    setDeletingId(doc.doc_id);
+    try {
+      await deleteDoc(doc.doc_id);
+      setSummaries((current) => current.filter((item) => item.doc_id !== doc.doc_id));
+      setUploadResult(null);
+    } catch (e: any) {
+      setUploadResult(`Error: ${e.message}`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const startRename = (doc: DocSummary) => {
+    setRenamingId(doc.doc_id);
+    setRenameValue(doc.filename);
+  };
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -54,31 +99,14 @@ export function LibraryPage() {
     disabled: uploading,
   });
 
-  const handleIngestDemo = async () => {
-    setLoadingDemo(true);
-    await ingestDemo();
-    await load();
-    setLoadingDemo(false);
-  };
-
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto p-6 max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-[var(--color-text)]">Library</h1>
           <p className="text-sm text-[var(--color-text-muted)] mt-0.5">
-            Upload docs to index. Summaries are generated once and cached.
+            Uploads are saved locally and become searchable after indexing. Summaries are generated in the background.
           </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={load}>
-            <RefreshCw size={13} />
-            Refresh
-          </Button>
-          <Button variant="ghost" size="sm" onClick={handleIngestDemo} disabled={loadingDemo}>
-            {loadingDemo ? <Loader2 size={13} className="animate-spin" /> : null}
-            Load demo corpus
-          </Button>
         </div>
       </div>
 
@@ -109,11 +137,14 @@ export function LibraryPage() {
         {uploading && (
           <div className="flex items-center justify-center gap-2 mt-3 text-xs text-[var(--color-primary)]">
             <Loader2 size={13} className="animate-spin" />
-            Indexing and summarising…
+            Uploading and indexing…
           </div>
         )}
         {uploadResult && !uploading && (
-          <p className="mt-3 text-xs text-[var(--color-success)]">{uploadResult}</p>
+          <p className={cn(
+            "mt-3 text-xs",
+            uploadResult.startsWith("Error:") ? "text-[var(--color-danger)]" : "text-[var(--color-success)]"
+          )}>{uploadResult}</p>
         )}
       </div>
 
@@ -130,9 +161,33 @@ export function LibraryPage() {
             >
               <div className="flex items-center gap-2">
                 {FILE_ICONS[fileExt(doc.filename)] ?? <FileText size={16} />}
-                <span className="text-sm font-medium text-[var(--color-text)]">
-                  {doc.filename}
-                </span>
+                {renamingId === doc.doc_id ? (
+                  <>
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") handleRename(doc.doc_id); if (e.key === "Escape") setRenamingId(null); }}
+                      className="flex-1 text-sm bg-[var(--color-surface-2)] border border-[var(--color-primary)] rounded px-2 py-0.5 text-[var(--color-text)] focus:outline-none"
+                    />
+                    <button onClick={() => handleRename(doc.doc_id)} className="text-[var(--color-success)] hover:opacity-80"><Check size={14} /></button>
+                    <button onClick={() => setRenamingId(null)} className="text-[var(--color-danger)] hover:opacity-80"><X size={14} /></button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-sm font-medium text-[var(--color-text)]">{doc.filename}</span>
+                    <button onClick={() => startRename(doc)} className="ml-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"><Pencil size={13} /></button>
+                    <button
+                      onClick={() => handleDelete(doc)}
+                      disabled={deletingId === doc.doc_id}
+                      title={`Delete ${doc.filename}`}
+                      aria-label={`Delete ${doc.filename}`}
+                      className="ml-1 text-[var(--color-danger)] hover:opacity-80 disabled:opacity-40 transition-colors"
+                    >
+                      {deletingId === doc.doc_id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                    </button>
+                  </>
+                )}
                 <span className="ml-auto text-xs text-[var(--color-text-muted)]">
                   {new Date(doc.created_at).toLocaleDateString()}
                 </span>
@@ -147,9 +202,9 @@ export function LibraryPage() {
         </div>
       )}
 
-      {summaries.length === 0 && !uploading && (
+      {summaries.length === 0 && !uploading && !loadingDocs && (
         <p className="text-center text-sm text-[var(--color-text-muted)] py-8">
-          No documents indexed yet. Upload files or load the demo corpus.
+          No documents indexed yet. Upload your files to get started.
         </p>
       )}
     </div>

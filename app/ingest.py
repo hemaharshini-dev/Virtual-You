@@ -27,6 +27,7 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 # ── config ───────────────────────────────────────────────────────────────────
 CHROMA_PATH = Path(__file__).parent.parent / "chroma_db"
 SQLITE_PATH = Path(__file__).parent.parent / "fts.db"
+LIBRARY_FILES_PATH = Path(__file__).parent.parent / "data" / "private" / "library"
 
 # bge-small-en-v1.5: 33M params, 512-dim, fast on CPU, strong for retrieval
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"
@@ -109,6 +110,18 @@ def get_fts_conn() -> sqlite3.Connection:
             created_at   TEXT DEFAULT (datetime('now'))
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS library_docs (
+            doc_id     TEXT PRIMARY KEY,
+            filename   TEXT NOT NULL,
+            summary    TEXT NOT NULL DEFAULT '',
+            stored_name TEXT,
+            created_at TEXT DEFAULT (datetime('now'))
+        )
+    """)
+    library_columns = {row[1] for row in conn.execute("PRAGMA table_info(library_docs)")}
+    if "stored_name" not in library_columns:
+        conn.execute("ALTER TABLE library_docs ADD COLUMN stored_name TEXT")
     conn.commit()
     return conn
 
@@ -245,16 +258,93 @@ def get_or_create_summary(doc_id: str, filename: str, text: str) -> str:
 
 
 def get_all_summaries() -> list[dict]:
-    """Return all cached doc summaries — used by the Library API endpoint."""
+    """Return indexed documents, whether or not an LLM summary is available."""
     conn = get_fts_conn()
+    # Backfill documents indexed before library_docs existed (or ingested without a key).
+    conn.execute("""
+        INSERT OR IGNORE INTO library_docs(doc_id, filename, summary)
+        SELECT doc_id, doc_id, '' FROM chunks_meta GROUP BY doc_id
+    """)
+    conn.execute("""
+        INSERT OR IGNORE INTO library_docs(doc_id, filename, summary, created_at)
+        SELECT doc_id, filename, summary, created_at FROM doc_summaries
+    """)
     rows = conn.execute(
-        "SELECT doc_id, filename, summary, created_at FROM doc_summaries ORDER BY created_at DESC"
+        "SELECT doc_id, filename, summary, created_at FROM library_docs ORDER BY created_at DESC"
     ).fetchall()
     conn.close()
     return [
         {"doc_id": r[0], "filename": r[1], "summary": r[2], "created_at": r[3]}
         for r in rows
     ]
+
+
+def generate_and_save_summary(
+    doc_id: str,
+    filename: str,
+    text: str,
+    stored_name: str | None = None,
+) -> None:
+    """Generate the optional summary after upload and save it to the library row."""
+    try:
+        conn = get_fts_conn()
+        current = conn.execute(
+            "SELECT stored_name FROM library_docs WHERE doc_id=?", (doc_id,)
+        ).fetchone()
+        conn.close()
+        if not current or (stored_name and current[0] != stored_name):
+            return
+
+        summary = get_or_create_summary(doc_id, filename, text)
+        if not summary:
+            return
+        conn = get_fts_conn()
+        current = conn.execute(
+            "SELECT stored_name FROM library_docs WHERE doc_id=?", (doc_id,)
+        ).fetchone()
+        if not current or (stored_name and current[0] != stored_name):
+            conn.execute(
+                "DELETE FROM doc_summaries WHERE doc_id=? AND content_hash=?",
+                (doc_id, _content_hash(text)),
+            )
+            conn.commit()
+            conn.close()
+            return
+        conn.execute(
+            "UPDATE library_docs SET summary=? WHERE doc_id=?",
+            (summary, doc_id),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as exc:
+        # Indexing already succeeded; a summary provider failure should not undo it.
+        print(f"  [warning] summary generation failed for {filename}: {exc}")
+
+
+def delete_document(doc_id: str) -> bool:
+    """Delete a document's saved upload, library row, summaries, and search chunks."""
+    conn = get_fts_conn()
+    row = conn.execute(
+        "SELECT stored_name FROM library_docs WHERE doc_id=?", (doc_id,)
+    ).fetchone()
+
+    # Chroma metadata filtering also removes stale vector chunks that may not
+    # have a corresponding SQLite metadata row.
+    get_collection().delete(where={"doc_id": doc_id})
+    conn.execute("DELETE FROM chunks_fts WHERE doc_id=?", (doc_id,))
+    conn.execute("DELETE FROM chunks_meta WHERE doc_id=?", (doc_id,))
+    conn.execute("DELETE FROM doc_summaries WHERE doc_id=?", (doc_id,))
+    conn.execute("DELETE FROM library_docs WHERE doc_id=?", (doc_id,))
+    conn.commit()
+    conn.close()
+
+    library_root = LIBRARY_FILES_PATH.resolve()
+    stored_names = [row[0]] if row and row[0] else [f"{doc_id}{suffix}" for suffix in (".pdf", ".md", ".txt")]
+    for stored_name in stored_names:
+        stored_file = (library_root / stored_name).resolve()
+        if stored_file.parent == library_root:
+            stored_file.unlink(missing_ok=True)
+    return row is not None
 
 
 # ── section-aware chunking ───────────────────────────────────────────────────
@@ -374,6 +464,9 @@ def index_chunks(chunks: list[dict]) -> None:
     )
 
     for c in chunks:
+        # FTS5 does not enforce uniqueness on chunk_id; remove an existing row
+        # explicitly so repeated uploads do not duplicate keyword results.
+        conn.execute("DELETE FROM chunks_fts WHERE chunk_id = ?", (c["chunk_id"],))
         conn.execute(
             "INSERT OR REPLACE INTO chunks_fts(chunk_id, text, doc_id, section) VALUES (?,?,?,?)",
             (c["chunk_id"], c["text"], c["doc_id"], c["section"]),
@@ -389,20 +482,33 @@ def index_chunks(chunks: list[dict]) -> None:
 
 # ── public API ───────────────────────────────────────────────────────────────
 
-def ingest_file(path: Path) -> dict:
-    """
-    Parse, chunk, index, and summarise a single file.
-    Returns {"chunks": [...], "summary": "..."}.
-    Summary is generated once and cached — subsequent calls return instantly.
-    """
+def ingest_file(
+    path: Path,
+    display_name: str | None = None,
+    defer_summary: bool = False,
+    stored_name: str | None = None,
+) -> dict:
     meta, text = parse_doc(path)
     chunks = chunk_doc(meta, text)
     index_chunks(chunks)
-
-    # Summary: cached by content hash — only calls Groq on first ingest
-    summary = get_or_create_summary(meta.get("doc_id", path.stem), path.name, text)
-
-    return {"chunks": chunks, "summary": summary}
+    filename = display_name or path.name
+    doc_id = meta.get("doc_id", path.stem)
+    summary = "" if defer_summary else get_or_create_summary(doc_id, filename, text)
+    conn = get_fts_conn()
+    conn.execute("""
+        INSERT INTO library_docs(doc_id, filename, summary, stored_name)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(doc_id) DO UPDATE SET
+            filename=excluded.filename,
+            summary=CASE WHEN excluded.summary <> '' THEN excluded.summary ELSE library_docs.summary END,
+            stored_name=COALESCE(excluded.stored_name, library_docs.stored_name)
+    """, (doc_id, filename, summary, stored_name))
+    conn.commit()
+    conn.close()
+    result = {"chunks": chunks, "summary": summary, "doc_id": doc_id}
+    if defer_summary:
+        result["summary_text"] = text
+    return result
 
 
 def ingest_directory(directory: Path) -> dict:
