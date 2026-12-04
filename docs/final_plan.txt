@@ -27,7 +27,7 @@ LLM               Ollama locally + Groq free tier for demo
 Evals             Custom harness + pytest
 Frontend          React, Vite, TypeScript, Tailwind, shadcn/ui, Recharts
 Packaging         Single Docker image (FastAPI serves built frontend)
-CI/CD             GitHub Actions, GHCR image publishing, retrieval and faithfulness evaluations
+CI                No GitHub Actions workflows; evaluations are run locally
 Logging           SQLite (queries, results, thumbs up/down)
 
 
@@ -67,10 +67,6 @@ virtual-you/
 │   ├── run_eval.py          # recall@1/3/5, MRR, abstention → results JSON
 │   ├── faithfulness.py      # claim judge via Groq, cached
 │   └── results/             # one JSON per run, read by /evals/results API
-├── .github/workflows/
-│   ├── eval-pr.yml          # retrieval evals on every PR
-│   ├── eval-nightly.yml     # faithfulness on 10 questions nightly
-│   └── publish-image.yml    # build and publish image to GHCR
 ├── Dockerfile
 └── README.md                # architecture diagram + experiment log
 
@@ -106,9 +102,6 @@ Weekend 4 — React UI
 
 Weekend 5 — Docker + CI + Deploy
 - Dockerfile: FastAPI serves Vite-built frontend as static files, single image
-- eval-pr.yml: run run_eval.py, fail if recall@5 drops >5% from baseline, post before/after table as PR comment
-- eval-nightly.yml: faithfulness on 10 questions (cached), saves result JSON
-- publish-image.yml: build and publish the Docker image to GHCR
 - Done when: public URL works, a deliberately bad chunking commit fails CI (screenshot for README)
 
 
@@ -137,8 +130,8 @@ Weekend 4 UI scope creep          Build Ask page first end-to-end, then add othe
 ------------------------------
 Bullet                          Evidence
 Search/recommender end to end   Hybrid BM25 + vector, RRF, cross-encoder reranker, Job Fit ranking
-RAG pipelines + LLM evals       Citations, abstention, golden set, recall/MRR/nDCG, faithfulness judge, CI gating
-Docker image publishing         Single Docker image published to GHCR by GitHub Actions
+RAG pipelines + LLM evals       Citations, abstention, golden set, recall/MRR/nDCG, faithfulness judge, local evaluation scripts
+Docker support                  Build and run the Docker image locally, or deploy it on a Docker-capable host
 
 
 9. DEFINITION OF DONE

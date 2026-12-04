@@ -11,7 +11,6 @@ This guide describes the project files currently present in the working tree. It
 | `.gitignore` | Keeps Python/Node build artifacts, private uploads, local indexes, and environment files out of version control. |
 | `Dockerfile` | Builds the Vite frontend, installs the Python backend, copies and pre-ingests `data/demo/`, and serves the app through Uvicorn. The demo directory must be present in the build context. |
 | `README.md` | Main project overview, local setup, usage, API routes, evaluation instructions, and links to this guide. |
-| `docs/GETTING_STARTED.md` | Clone, configure Supabase, and run the app in Docker; explains data ownership and sharing limitations. |
 | `requirements.txt` | Python dependencies for FastAPI, document parsing, embeddings, ChromaDB, Groq, and evaluation. |
 | `supabase/schema.sql` | Supabase schema for the Library, summaries, chunk text, pgvector embeddings, full-text index, and private upload bucket. |
 
@@ -71,13 +70,9 @@ This guide describes the project files currently present in the working tree. It
 
 The dashboard reads result JSON files from `evals/results/`. New results are created by the evaluation scripts.
 
-## CI/CD: `.github/workflows/`
+## GitHub Actions
 
-| File | Purpose |
-|---|---|
-| `.github/workflows/publish-image.yml` | Builds and publishes the Docker image to GHCR. It does not deploy a running app. |
-| `.github/workflows/eval-nightly.yml` | Runs scheduled/manual faithfulness evaluation and archives its result artifact. |
-| `.github/workflows/eval-pr.yml` | Runs retrieval evaluations on pull requests and enforces a recall@5 gate. |
+There are currently no workflow files configured in `.github/workflows/`; evaluations can be run locally using the scripts under `evals/`.
 
 ## Project notes: `docs/`
 

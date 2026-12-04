@@ -2,7 +2,7 @@
 
 A private, searchable RAG application for asking questions about your documents. It combines semantic and keyword search, reranks retrieved passages, and generates cited answers in a React chat interface.
 
-Want to run your own copy from GitHub? Start with the [Getting Started guide](docs/GETTING_STARTED.md). Each user configures their own Supabase project; this repository does not host a shared app.
+Want to run your own copy from GitHub? Follow the local and Docker setup instructions below. Each user configures their own Supabase project; this repository does not host a shared app.
 
 ## How it works
 
@@ -103,7 +103,7 @@ docker run -p 8000:8000 --env-file .env virtual-you
 
 The Docker image builds the frontend and serves it through FastAPI. The image does not contain your local `data/private/` uploads.
 
-GitHub Actions builds and publishes the image to GHCR when changes are pushed to `main`. It does not deploy or run a hosted app.
+This project does not currently deploy to a hosted app. Build and run the Docker image on your own computer, or choose a host that supports Docker.
 
 The Dockerfile copies and pre-ingests `data/demo/`. That corpus is empty in this working tree, and its original files are deleted here; restore the demo files or adjust the Dockerfile before building from a clean checkout.
 
