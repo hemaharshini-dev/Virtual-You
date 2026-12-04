@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Send, ThumbsUp, ThumbsDown, Sparkles, BookOpen } from "lucide-react";
 import { streamQuery, fetchSummaries } from "@/lib/api";
+import { formatAnswerText } from "@/lib/formatAnswer";
 import type { Message, Source } from "@/lib/types";
 import { CitationChip } from "@/components/CitationChip";
 import { SourcePanel } from "@/components/SourcePanel";
@@ -19,10 +20,11 @@ function AnswerContent({
   onCitationClick: (i: number) => void;
   activeIndex: number | null;
 }) {
+  const formattedContent = formatAnswerText(content);
   // Split on citation markers like [1], [2]
-  const parts = content.split(/(\[\d+\])/g);
+  const parts = formattedContent.split(/(\[\d+\])/g);
   return (
-    <span className="leading-relaxed">
+    <span className="leading-relaxed whitespace-pre-wrap">
       {parts.map((part, i) => {
         const match = part.match(/^\[(\d+)\]$/);
         if (match) {
