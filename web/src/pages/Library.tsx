@@ -105,7 +105,7 @@ export function LibraryPage() {
         <div>
           <h1 className="text-xl font-semibold text-[var(--color-text)]">Library</h1>
           <p className="text-sm text-[var(--color-text-muted)] mt-0.5">
-            Uploads are saved locally and become searchable after indexing. Summaries are generated in the background.
+            Uploads become searchable after indexing. Summaries are generated in the background.
           </p>
         </div>
       </div>

@@ -20,6 +20,7 @@ import pypdf
 import chromadb
 from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
+from persistence import using_supabase, get_pg_conn, delete_object
 
 # Load .env so GROQ_API_KEY is available for summary generation
 load_dotenv(Path(__file__).parent.parent / ".env")
@@ -62,6 +63,8 @@ def get_collection():
     cosine space: normalised dot product — works well with bge embeddings
     which are trained with cosine similarity in mind.
     """
+    if using_supabase():
+        raise RuntimeError("ChromaDB is only used when STORAGE_BACKEND=local.")
     global _chroma_collection
     if _chroma_collection is None:
         client = chromadb.PersistentClient(path=str(CHROMA_PATH))
@@ -84,6 +87,8 @@ def get_fts_conn() -> sqlite3.Connection:
     The doc_summaries table is keyed by a content hash of the raw text,
     so if the file changes, the summary is regenerated automatically.
     """
+    if using_supabase():
+        raise RuntimeError("SQLite is only used when STORAGE_BACKEND=local.")
     conn = sqlite3.connect(str(SQLITE_PATH))
     conn.execute("""
         CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
@@ -229,8 +234,28 @@ def get_or_create_summary(doc_id: str, filename: str, text: str) -> str:
 
     Falls back gracefully if GROQ_API_KEY is not set (returns empty string).
     """
-    conn = get_fts_conn()
     content_hash = _content_hash(text)
+
+    if using_supabase():
+        conn = get_pg_conn()
+        row = conn.execute("SELECT summary FROM public.doc_summaries WHERE content_hash=%s", (content_hash,)).fetchone()
+        if row:
+            conn.close()
+            return row["summary"]
+        if not os.environ.get("GROQ_API_KEY"):
+            conn.close()
+            return ""
+        summary = _generate_summary_via_groq(doc_id, text)
+        conn.execute(
+            "INSERT INTO public.doc_summaries(content_hash,doc_id,filename,summary) VALUES (%s,%s,%s,%s) "
+            "ON CONFLICT(content_hash) DO UPDATE SET doc_id=excluded.doc_id,filename=excluded.filename,summary=excluded.summary",
+            (content_hash, doc_id, filename, summary),
+        )
+        conn.commit()
+        conn.close()
+        return summary
+
+    conn = get_fts_conn()
 
     # Check cache first — avoid calling the LLM on every ingest run
     row = conn.execute(
@@ -259,6 +284,14 @@ def get_or_create_summary(doc_id: str, filename: str, text: str) -> str:
 
 def get_all_summaries() -> list[dict]:
     """Return indexed documents, whether or not an LLM summary is available."""
+    if using_supabase():
+        conn = get_pg_conn()
+        rows = conn.execute(
+            "SELECT doc_id,filename,summary,created_at FROM public.library_docs ORDER BY created_at DESC"
+        ).fetchall()
+        conn.close()
+        return [dict(row) for row in rows]
+
     conn = get_fts_conn()
     # Backfill documents indexed before library_docs existed (or ingested without a key).
     conn.execute("""
@@ -287,6 +320,27 @@ def generate_and_save_summary(
 ) -> None:
     """Generate the optional summary after upload and save it to the library row."""
     try:
+        if using_supabase():
+            conn = get_pg_conn()
+            current = conn.execute("SELECT stored_name FROM public.library_docs WHERE doc_id=%s", (doc_id,)).fetchone()
+            conn.close()
+            if not current or (stored_name and current["stored_name"] != stored_name):
+                return
+            summary = get_or_create_summary(doc_id, filename, text)
+            if not summary:
+                return
+            conn = get_pg_conn()
+            if stored_name:
+                conn.execute(
+                    "UPDATE public.library_docs SET summary=%s WHERE doc_id=%s AND stored_name=%s",
+                    (summary, doc_id, stored_name),
+                )
+            else:
+                conn.execute("UPDATE public.library_docs SET summary=%s WHERE doc_id=%s", (summary, doc_id))
+            conn.commit()
+            conn.close()
+            return
+
         conn = get_fts_conn()
         current = conn.execute(
             "SELECT stored_name FROM library_docs WHERE doc_id=?", (doc_id,)
@@ -323,6 +377,17 @@ def generate_and_save_summary(
 
 def delete_document(doc_id: str) -> bool:
     """Delete a document's saved upload, library row, summaries, and search chunks."""
+    if using_supabase():
+        conn = get_pg_conn()
+        row = conn.execute("SELECT stored_name FROM public.library_docs WHERE doc_id=%s", (doc_id,)).fetchone()
+        conn.execute("DELETE FROM public.library_docs WHERE doc_id=%s", (doc_id,))
+        conn.execute("DELETE FROM public.doc_summaries WHERE doc_id=%s", (doc_id,))
+        conn.commit()
+        conn.close()
+        if row:
+            delete_object(row["stored_name"])
+        return row is not None
+
     conn = get_fts_conn()
     row = conn.execute(
         "SELECT stored_name FROM library_docs WHERE doc_id=?", (doc_id,)
@@ -442,12 +507,38 @@ def index_chunks(chunks: list[dict]) -> None:
         return
 
     embedder = get_embedder()
-    collection = get_collection()
-    conn = get_fts_conn()
 
     texts = [c["text"] for c in chunks]
     # normalize_embeddings=True required for cosine similarity to work correctly
     embeddings = embedder.encode(texts, normalize_embeddings=True).tolist()
+
+    if using_supabase():
+        from pgvector import Vector
+
+        conn = get_pg_conn()
+        doc_ids = {c["doc_id"] for c in chunks}
+        for doc_id in doc_ids:
+            conn.execute(
+                "INSERT INTO public.library_docs(doc_id,filename) VALUES (%s,%s) ON CONFLICT(doc_id) DO NOTHING",
+                (doc_id, doc_id),
+            )
+        for chunk, embedding in zip(chunks, embeddings):
+            conn.execute(
+                """INSERT INTO public.chunks
+                   (chunk_id,doc_id,doc_type,version,date,person,section,text,embedding)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT(chunk_id) DO UPDATE SET doc_id=excluded.doc_id,doc_type=excluded.doc_type,
+                   version=excluded.version,date=excluded.date,person=excluded.person,section=excluded.section,
+                   text=excluded.text,embedding=excluded.embedding""",
+                (chunk["chunk_id"], chunk["doc_id"], chunk["doc_type"], chunk["version"], chunk["date"],
+                 chunk["person"], chunk["section"], chunk["text"], Vector(embedding)),
+            )
+        conn.commit()
+        conn.close()
+        return
+
+    collection = get_collection()
+    conn = get_fts_conn()
 
     collection.upsert(
         ids=[c["chunk_id"] for c in chunks],
@@ -494,6 +585,23 @@ def ingest_file(
     filename = display_name or path.name
     doc_id = meta.get("doc_id", path.stem)
     summary = "" if defer_summary else get_or_create_summary(doc_id, filename, text)
+    if using_supabase():
+        conn = get_pg_conn()
+        conn.execute(
+            """INSERT INTO public.library_docs(doc_id,filename,summary,stored_name)
+               VALUES (%s,%s,%s,%s)
+               ON CONFLICT(doc_id) DO UPDATE SET filename=excluded.filename,
+               summary=CASE WHEN excluded.summary<>'' THEN excluded.summary ELSE public.library_docs.summary END,
+               stored_name=COALESCE(excluded.stored_name,public.library_docs.stored_name)""",
+            (doc_id, filename, summary, stored_name),
+        )
+        conn.commit()
+        conn.close()
+        result = {"chunks": chunks, "summary": summary, "doc_id": doc_id}
+        if defer_summary:
+            result["summary_text"] = text
+        return result
+
     conn = get_fts_conn()
     conn.execute("""
         INSERT INTO library_docs(doc_id, filename, summary, stored_name)
@@ -509,6 +617,21 @@ def ingest_file(
     if defer_summary:
         result["summary_text"] = text
     return result
+
+
+def rename_document(doc_id: str, filename: str) -> None:
+    if using_supabase():
+        conn = get_pg_conn()
+        conn.execute("UPDATE public.library_docs SET filename=%s WHERE doc_id=%s", (filename, doc_id))
+        conn.execute("UPDATE public.doc_summaries SET filename=%s WHERE doc_id=%s", (filename, doc_id))
+        conn.commit()
+        conn.close()
+        return
+    conn = get_fts_conn()
+    conn.execute("UPDATE doc_summaries SET filename=? WHERE doc_id=?", (filename, doc_id))
+    conn.execute("UPDATE library_docs SET filename=? WHERE doc_id=?", (filename, doc_id))
+    conn.commit()
+    conn.close()
 
 
 def ingest_directory(directory: Path) -> dict:

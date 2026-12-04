@@ -17,6 +17,7 @@ from typing import Optional
 from sentence_transformers import SentenceTransformer, CrossEncoder
 
 from ingest import get_embedder, get_collection, SQLITE_PATH
+from persistence import using_supabase, get_pg_conn
 
 # ── config ───────────────────────────────────────────────────────────────────
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
@@ -64,6 +65,23 @@ def bm25_search(query: str, top_k: int = TOP_K_RETRIEVAL) -> list[dict]:
     Vectors miss exact keyword matches (e.g. "NDCG@10", "XGBoost", company names).
     BM25 catches these precisely. Hybrid search beats either alone.
     """
+    if using_supabase():
+        words = re.findall(r"[a-zA-Z0-9]+", query)
+        if not words:
+            return []
+        search_query = " OR ".join(words)
+        conn = get_pg_conn()
+        rows = conn.execute(
+            """SELECT chunk_id,text,doc_id,section,
+                      ts_rank(search_vector, websearch_to_tsquery('english', %s)) AS rank
+               FROM public.chunks
+               WHERE search_vector @@ websearch_to_tsquery('english', %s)
+               ORDER BY rank DESC LIMIT %s""",
+            (search_query, search_query, top_k),
+        ).fetchall()
+        conn.close()
+        return [dict(row) for row in rows]
+
     conn = sqlite3.connect(str(SQLITE_PATH))
     conn.row_factory = sqlite3.Row
     fts_query = _sanitise_fts_query(query)
@@ -93,9 +111,21 @@ def vector_search(query: str, top_k: int = TOP_K_RETRIEVAL) -> list[dict]:
     Lower distance = more similar.
     """
     embedder = get_embedder()
-    collection = get_collection()
     query_emb = embedder.encode([query], normalize_embeddings=True).tolist()
 
+    if using_supabase():
+        from pgvector import Vector
+
+        conn = get_pg_conn()
+        rows = conn.execute(
+            """SELECT chunk_id,text,doc_id,section,embedding <=> %s AS distance
+               FROM public.chunks ORDER BY embedding <=> %s LIMIT %s""",
+            (Vector(query_emb[0]), Vector(query_emb[0]), top_k),
+        ).fetchall()
+        conn.close()
+        return [dict(row) for row in rows]
+
+    collection = get_collection()
     # Guard: can't request more results than documents in the collection
     results = collection.query(
         query_embeddings=query_emb,

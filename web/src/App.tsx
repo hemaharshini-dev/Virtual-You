@@ -12,7 +12,9 @@ export default function App() {
       <Sidebar current={page} onChange={setPage} />
       <main className="flex-1 overflow-hidden">
         {page === "ask" && <AskPage />}
-        {page === "library" && <LibraryPage />}
+        <div className={page === "library" ? "h-full" : "hidden"}>
+          <LibraryPage />
+        </div>
         {page === "eval" && <EvalDashboard />}
       </main>
     </div>

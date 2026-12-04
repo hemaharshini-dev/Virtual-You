@@ -6,6 +6,8 @@ so they work in local dev (Vite proxy strips /api) and Docker (no proxy).
 
 import json
 import logging
+import mimetypes
+import tempfile
 from uuid import uuid4
 from pathlib import Path
 
@@ -18,7 +20,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ingest import ingest_file, ingest_directory, get_all_summaries, generate_and_save_summary, delete_document
+from ingest import ingest_file, ingest_directory, get_all_summaries, generate_and_save_summary, delete_document, rename_document
+from persistence import using_supabase, upload_object, delete_object
 from retrieve import retrieve
 from generate import generate
 
@@ -53,28 +56,46 @@ async def ingest_upload(background_tasks: BackgroundTasks, file: UploadFile = Fi
     suffix = Path(filename).suffix.lower()
     if suffix not in {".md", ".pdf", ".txt"}:
         raise HTTPException(400, "Only .md, .pdf, and .txt files are supported.")
-    # Keep the original upload in the ignored private-data directory so it
-    # remains available after navigating away from the Library page or restart.
     safe_filename = Path(filename.replace("\\", "/")).name
-    stored_path = LIBRARY_FILES_DIR / f"{uuid4().hex}_{Path(safe_filename).stem}{suffix}"
-    LIBRARY_FILES_DIR.mkdir(parents=True, exist_ok=True)
-    stored_path.write_bytes(await file.read())
+    content = await file.read()
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(413, "Files must be 50 MB or smaller.")
+    object_key = f"{uuid4().hex}{suffix}"
+    is_cloud = using_supabase()
+    if is_cloud:
+        content_type = mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
+        upload_object(object_key, content, content_type)
+        with tempfile.NamedTemporaryFile(prefix="virtual-you-", suffix=suffix, delete=False) as temp_file:
+            temp_file.write(content)
+            stored_path = Path(temp_file.name)
+        stored_name = object_key
+    else:
+        stored_path = LIBRARY_FILES_DIR / f"{object_key[:-len(suffix)]}_{Path(safe_filename).stem}{suffix}"
+        LIBRARY_FILES_DIR.mkdir(parents=True, exist_ok=True)
+        stored_path.write_bytes(content)
+        stored_name = stored_path.name
     try:
         result = ingest_file(
             stored_path,
             display_name=filename,
             defer_summary=True,
-            stored_name=stored_path.name,
+            stored_name=stored_name,
         )
     except Exception:
-        stored_path.unlink(missing_ok=True)
+        if is_cloud:
+            delete_object(object_key)
+        else:
+            stored_path.unlink(missing_ok=True)
         raise
+    finally:
+        if is_cloud:
+            stored_path.unlink(missing_ok=True)
     background_tasks.add_task(
         generate_and_save_summary,
         result["doc_id"],
         filename,
         result["summary_text"],
-        stored_path.name,
+        stored_name,
     )
     return {
         "status":   "ok",
@@ -101,12 +122,7 @@ class DeleteRequest(BaseModel):
 
 @router.post("/library/rename")
 def library_rename(req: RenameRequest):
-    import sqlite3
-    conn = sqlite3.connect(str(Path(__file__).parent.parent / "fts.db"))
-    conn.execute("UPDATE doc_summaries SET filename=? WHERE doc_id=?", (req.filename, req.doc_id))
-    conn.execute("UPDATE library_docs SET filename=? WHERE doc_id=?", (req.filename, req.doc_id))
-    conn.commit()
-    conn.close()
+    rename_document(req.doc_id, req.filename)
     return {"status": "ok"}
 
 

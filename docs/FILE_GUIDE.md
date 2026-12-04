@@ -7,20 +7,23 @@ This guide describes the project files currently present in the working tree. It
 | File | Purpose |
 |---|---|
 | `.dockerignore` | Excludes local databases, private files, environment files, documentation, and development artifacts from Docker build context. |
-| `.env.example` | Template for local configuration, including the Groq API key and Hugging Face deployment settings. Copy it to `.env`; do not commit the real key. |
+| `.env.example` | Template for local configuration, including backend selection, Supabase connection settings, Groq, and Hugging Face deployment values. Copy it to `.env`; do not commit real secrets. |
 | `.gitignore` | Keeps Python/Node build artifacts, private uploads, local indexes, and environment files out of version control. |
 | `Dockerfile` | Builds the Vite frontend, installs the Python backend, copies and pre-ingests `data/demo/`, and serves the app through Uvicorn. The demo directory must be present in the build context. |
 | `README.md` | Main project overview, local setup, usage, API routes, evaluation instructions, and links to this guide. |
 | `README_HF.md` | Hugging Face Spaces metadata that configures the project to use the Docker SDK on port 8000. |
 | `requirements.txt` | Python dependencies for FastAPI, document parsing, embeddings, ChromaDB, Groq, and evaluation. |
+| `supabase/schema.sql` | Supabase schema for the Library, summaries, chunk text, pgvector embeddings, full-text index, and private upload bucket. |
 
 ## Backend: `app/`
 
 | File | Purpose |
 |---|---|
-| `app/api.py` | FastAPI routes for uploads, queries, Library listing/rename/delete, evaluation results, and production frontend serving. Uploads are saved under `data/private/library/`; summaries run as background tasks. |
+| `app/api.py` | FastAPI routes for uploads, queries, Library listing/rename/delete, evaluation results, and production frontend serving. Uploads go to local disk or Supabase Storage; summaries run as background tasks. |
 | `app/generate.py` | Builds the grounded answer prompt and streams completions from Groq or Ollama. It also handles low-confidence abstentions. |
-| `app/ingest.py` | Parses Markdown, PDF, and text; chunks documents; writes vectors to ChromaDB and keyword/metadata rows to SQLite; tracks Library entries and handles deletion. |
+| `app/ingest.py` | Parses Markdown, PDF, and text; chunks documents; writes vectors and keyword/metadata data to either local ChromaDB/SQLite or Supabase PostgreSQL; tracks Library entries and handles deletion. |
+| `app/persistence.py` | Chooses local or Supabase persistence and provides PostgreSQL and private Storage connections. |
+| `app/migrate_to_supabase.py` | Copies saved local Library files and rebuilds their indexes in a configured Supabase project. |
 | `app/retrieve.py` | Performs BM25 and vector retrieval, reciprocal-rank fusion, cross-encoder reranking, and low-confidence detection. Shared by the API and evaluation harness. |
 
 ## Frontend: `web/`
@@ -39,7 +42,7 @@ This guide describes the project files currently present in the working tree. It
 | `web/vite.config.ts` | Vite, React, Tailwind, `@` import alias, and development proxy to the FastAPI `/api` routes. |
 | `web/public/favicon.svg` | Browser tab icon. |
 | `web/public/icons.svg` | Public SVG icon resource. |
-| `web/src/App.tsx` | Top-level app shell and page selection between Ask, Library, and Evals. |
+| `web/src/App.tsx` | Top-level app shell and page selection between Ask, Library, and Evals. Library stays mounted across tab switches to retain its loaded list and avoid repeat requests. |
 | `web/src/main.tsx` | React entry point; mounts `App` and global CSS. |
 | `web/src/index.css` | Tailwind import and shared colors, typography, radii, and scrollbar styles. |
 | `web/src/assets/hero.png` | Local image asset available to the frontend. |
@@ -52,7 +55,7 @@ This guide describes the project files currently present in the working tree. It
 | `web/src/lib/utils.ts` | Shared class-name merging helper built on `clsx` and `tailwind-merge`. |
 | `web/src/pages/Ask.tsx` | Chat interface, query submission, streamed answer display, citation links, and source panel. |
 | `web/src/pages/EvalDashboard.tsx` | Evaluation history chart, metric table, and per-question failure display. |
-| `web/src/pages/Library.tsx` | Scrollable document library with upload, rename, and delete controls. |
+| `web/src/pages/Library.tsx` | Scrollable document library with upload, rename, delete, and one-time initial list loading. |
 
 ## Evaluation: `evals/`
 
@@ -90,9 +93,9 @@ The dashboard reads result JSON files from `evals/results/`. New results are cre
 | Path | Purpose |
 |---|---|
 | `data/demo/` | Optional synthetic documents for the sample corpus. This directory is empty in the current working tree. |
-| `data/private/` | Git-ignored location for private user data. Uploaded originals are saved in `data/private/library/`. |
-| `chroma_db/` | Generated persistent vector index; rebuilt by ingestion or the Docker image build. |
-| `fts.db` | Generated SQLite database for FTS5 keyword search, chunk metadata, Library entries, and cached summaries. |
+| `data/private/` | Git-ignored location for uploaded originals when `STORAGE_BACKEND=local`. |
+| `chroma_db/` | Generated local vector index when `STORAGE_BACKEND=local`; Supabase mode uses PostgreSQL pgvector instead. |
+| `fts.db` | Generated local SQLite database for FTS5 keyword search, chunk metadata, Library entries, and cached summaries; Supabase mode uses PostgreSQL instead. |
 | `.env` | Local secrets/configuration file. It is intentionally excluded from this guide and should remain untracked. |
 | `web/node_modules/` | Installed npm dependencies; generated by `npm ci` and not part of the source documentation. |
 

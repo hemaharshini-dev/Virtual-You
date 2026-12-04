@@ -6,16 +6,16 @@ A private, searchable RAG application for asking questions about your documents.
 
 ```text
 PDF / Markdown / text upload
-  → persist original under data/private/library/
+  → persist original in local data/private/library/ or Supabase Storage
   → extract text, split into chunks, embed and index
-      ├─ ChromaDB vectors in chroma_db/
-      └─ SQLite FTS5 and metadata in fts.db
+      ├─ local: ChromaDB vectors + SQLite FTS5/metadata
+      └─ Supabase: pgvector + PostgreSQL full-text/metadata
 
 Question → BM25 + vector retrieval → reciprocal-rank fusion
          → cross-encoder reranking → Groq or Ollama answer with citations
 ```
 
-Uploaded files and indexes are local to the machine running the API. User uploads are stored under `data/private/`, which is ignored by Git. Deleting a Library entry removes its saved upload, Library record, summary cache entry, and matching search-index chunks.
+Local mode stores uploads under `data/private/` and indexes on the machine running the API. Supabase mode stores originals in a private Storage bucket and all document records, summaries, chunks, vectors, and keyword-search data in PostgreSQL. Deleting a Library entry removes its original and indexed data.
 
 ## Requirements
 
@@ -58,11 +58,13 @@ Open the Vite URL printed in the frontend terminal (usually `http://localhost:51
 ## Use the app
 
 1. Open **Library** and upload a `.pdf`, `.md`, or `.txt` file.
-2. Wait for indexing to finish. The original is stored locally, and the Library record remains available after tab changes or API restarts.
+2. Wait for indexing to finish. The original and index are saved by the configured backend: local disk in local mode, or Supabase Storage and PostgreSQL in Supabase mode.
 3. Open **Ask** and ask a question about the document. Answers include citations linked to retrieved source chunks.
 4. Use the pencil icon to rename a Library entry or the trash icon to delete the file and all indexed data for it.
 
 Summaries are optional and generated in the background when Groq is configured. Indexing and retrieval do not depend on summary generation.
+
+The Library list loads when the app opens and stays mounted as you switch tabs, so returning to Library does not issue another list request. A browser refresh loads the list from the configured backend again.
 
 ## API routes
 
@@ -94,12 +96,29 @@ The retrieval evaluation uses `golden.json` and the same `retrieve()` function u
 
 ```powershell
 docker build -t virtual-you .
-docker run -p 8000:8000 -e GROQ_API_KEY=your_key virtual-you
+docker run -p 8000:8000 --env-file .env virtual-you
 ```
 
 The Docker image builds the frontend and serves it through FastAPI. The image does not contain your local `data/private/` uploads.
 
 The Dockerfile copies and pre-ingests `data/demo/`. That corpus is empty in this working tree, and its original files are deleted here; restore the demo files or adjust the Dockerfile before building from a clean checkout.
+
+## Supabase persistence
+
+Supabase mode keeps state outside the Docker container. Uploads go to a private Storage bucket; PostgreSQL stores document metadata, summaries, chunk text, and 384-dimensional embeddings. PostgreSQL full-text search and `pgvector` replace SQLite FTS5 and ChromaDB. The embedding and reranking models still run in the app container.
+
+1. Create a Supabase project on the Free plan.
+2. In **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql) once. It creates the tables, vector/full-text indexes, and a private `documents` bucket.
+3. Copy the Project URL and a server-side Secret key (`sb_secret_...`) from **Settings → API Keys**. In **Connect**, copy the PostgreSQL Session Pooler URL (recommended if the host uses IPv4). Do not use the publishable/anon key.
+4. Copy `.env.example` to `.env`, set `STORAGE_BACKEND=supabase`, and fill `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_DB_URL`. The legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted.
+5. For local Docker, pass `--env-file .env` as shown above. For Hugging Face Spaces, add the same values as Space **Secrets** (not Variables) in the Space settings, then restart/redeploy the Space.
+6. Upload a document in Library. It should appear after a refresh and after restarting/replacing the container.
+
+To copy uploads already in the local Library, first configure the three Supabase connection values in `.env`, then run `python app/migrate_to_supabase.py` from the repository root. The script reads the existing local Library, uploads each saved original and rebuilds its search chunks in Supabase. It skips Library rows whose original upload is missing. After migration, set `STORAGE_BACKEND=supabase` for the app.
+
+Supabase Free currently has 1 GB file storage and 500 MB database space; files are limited to 50 MB by the app and bucket. The free project can pause after a week of low activity. Free projects do not include automatic database backups, so export important documents and database data separately.
+
+**Security:** this app currently has no user login. The Supabase bucket is private and the server-side key stays in the backend, but the app's API routes are public wherever the app is publicly reachable. Do not upload private documents to a public deployment until access to the app itself is restricted or authentication is added. Never expose `SUPABASE_SECRET_KEY` or the legacy `SUPABASE_SERVICE_ROLE_KEY` in frontend code or a public repository.
 
 ## Evaluation history
 
