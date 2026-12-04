@@ -2,6 +2,8 @@
 
 A private, searchable RAG application for asking questions about your documents. It combines semantic and keyword search, reranks retrieved passages, and generates cited answers in a React chat interface.
 
+Want to run your own copy from GitHub? Start with the [Getting Started guide](docs/GETTING_STARTED.md). Each user configures their own Supabase project; this repository does not host a shared app.
+
 ## How it works
 
 ```text
@@ -101,6 +103,8 @@ docker run -p 8000:8000 --env-file .env virtual-you
 
 The Docker image builds the frontend and serves it through FastAPI. The image does not contain your local `data/private/` uploads.
 
+GitHub Actions builds and publishes the image to GHCR when changes are pushed to `main`. It does not deploy or run a hosted app.
+
 The Dockerfile copies and pre-ingests `data/demo/`. That corpus is empty in this working tree, and its original files are deleted here; restore the demo files or adjust the Dockerfile before building from a clean checkout.
 
 ## Supabase persistence
@@ -111,7 +115,7 @@ Supabase mode keeps state outside the Docker container. Uploads go to a private 
 2. In **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql) once. It creates the tables, vector/full-text indexes, and a private `documents` bucket.
 3. Copy the Project URL and a server-side Secret key (`sb_secret_...`) from **Settings → API Keys**. In **Connect**, copy the PostgreSQL Session Pooler URL (recommended if the host uses IPv4). Do not use the publishable/anon key.
 4. Copy `.env.example` to `.env`, set `STORAGE_BACKEND=supabase`, and fill `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_DB_URL`. The legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted.
-5. For local Docker, pass `--env-file .env` as shown above. For Hugging Face Spaces, add the same values as Space **Secrets** (not Variables) in the Space settings, then restart/redeploy the Space.
+5. For local Docker, pass `--env-file .env` as shown above. If you host the app elsewhere, configure these values as backend environment secrets on that host.
 6. Upload a document in Library. It should appear after a refresh and after restarting/replacing the container.
 
 To copy uploads already in the local Library, first configure the three Supabase connection values in `.env`, then run `python app/migrate_to_supabase.py` from the repository root. The script reads the existing local Library, uploads each saved original and rebuilds its search chunks in Supabase. It skips Library rows whose original upload is missing. After migration, set `STORAGE_BACKEND=supabase` for the app.

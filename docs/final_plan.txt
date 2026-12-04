@@ -8,10 +8,10 @@ One-liner: A private, searchable RAG system over your professional docs — hybr
 ---------------------------
 Concern                              Reality                                      Decision
 Embeddings, BM25, reranking          Runs fine on CPU                             Fully local
-LLM on a free host                   HF Spaces free CPU can't run 7B at speed     Ollama locally; demo uses Groq free tier
+LLM on a free host                   Hosted Docker runtime may require a paid plan Ollama locally; demo uses Groq free tier
 Faithfulness judging in CI           Free API quotas + slow CPUs                  Retrieval evals on every PR; faithfulness nightly or manual, cached
 Privacy                              Real resumes + public demo is risky           Two modes: Private (local, real data) and Public demo (synthetic only)
-Free-tier limits                     They change often                            Verify HF Spaces, Groq, GitHub Actions quotas before starting
+Free-tier limits                     They change often                            Verify provider quotas before starting
 
 
 2. STACK
@@ -27,7 +27,7 @@ LLM               Ollama locally + Groq free tier for demo
 Evals             Custom harness + pytest
 Frontend          React, Vite, TypeScript, Tailwind, shadcn/ui, Recharts
 Packaging         Single Docker image (FastAPI serves built frontend)
-CI/CD             GitHub Actions, GHCR, HF Spaces
+CI/CD             GitHub Actions, GHCR image publishing, retrieval and faithfulness evaluations
 Logging           SQLite (queries, results, thumbs up/down)
 
 
@@ -70,7 +70,7 @@ virtual-you/
 ├── .github/workflows/
 │   ├── eval-pr.yml          # retrieval evals on every PR
 │   ├── eval-nightly.yml     # faithfulness on 10 questions nightly
-│   └── deploy.yml           # push to GHCR, sync to HF Spaces
+│   └── publish-image.yml    # build and publish image to GHCR
 ├── Dockerfile
 └── README.md                # architecture diagram + experiment log
 
@@ -108,7 +108,7 @@ Weekend 5 — Docker + CI + Deploy
 - Dockerfile: FastAPI serves Vite-built frontend as static files, single image
 - eval-pr.yml: run run_eval.py, fail if recall@5 drops >5% from baseline, post before/after table as PR comment
 - eval-nightly.yml: faithfulness on 10 questions (cached), saves result JSON
-- deploy.yml: push to GHCR, sync to HF Spaces
+- publish-image.yml: build and publish the Docker image to GHCR
 - Done when: public URL works, a deliberately bad chunking commit fails CI (screenshot for README)
 
 
@@ -138,12 +138,12 @@ Weekend 4 UI scope creep          Build Ask page first end-to-end, then add othe
 Bullet                          Evidence
 Search/recommender end to end   Hybrid BM25 + vector, RRF, cross-encoder reranker, Job Fit ranking
 RAG pipelines + LLM evals       Citations, abstention, golden set, recall/MRR/nDCG, faithfulness judge, CI gating
-Docker + cloud deploy           Single Docker image, GHCR, GitHub Actions, HF Spaces
+Docker image publishing         Single Docker image published to GHCR by GitHub Actions
 
 
 9. DEFINITION OF DONE
 ----------------------
-- Public HF Spaces URL + public GitHub repo
+- Docker image can be run locally with Supabase-backed persistence
 - README with architecture diagram + experiment log table (chunk size / strategy / reranker ablation with actual numbers)
 - Eval Dashboard showing recall@k history across commits
 - One CI failure screenshot (bad chunking change failing recall@5 gate)

@@ -7,11 +7,11 @@ This guide describes the project files currently present in the working tree. It
 | File | Purpose |
 |---|---|
 | `.dockerignore` | Excludes local databases, private files, environment files, documentation, and development artifacts from Docker build context. |
-| `.env.example` | Template for local configuration, including backend selection, Supabase connection settings, Groq, and Hugging Face deployment values. Copy it to `.env`; do not commit real secrets. |
+| `.env.example` | Template for local configuration, including backend selection, Supabase connection settings, and Groq. Copy it to `.env`; do not commit real secrets. |
 | `.gitignore` | Keeps Python/Node build artifacts, private uploads, local indexes, and environment files out of version control. |
 | `Dockerfile` | Builds the Vite frontend, installs the Python backend, copies and pre-ingests `data/demo/`, and serves the app through Uvicorn. The demo directory must be present in the build context. |
 | `README.md` | Main project overview, local setup, usage, API routes, evaluation instructions, and links to this guide. |
-| `README_HF.md` | Hugging Face Spaces metadata that configures the project to use the Docker SDK on port 8000. |
+| `docs/GETTING_STARTED.md` | Clone, configure Supabase, and run the app in Docker; explains data ownership and sharing limitations. |
 | `requirements.txt` | Python dependencies for FastAPI, document parsing, embeddings, ChromaDB, Groq, and evaluation. |
 | `supabase/schema.sql` | Supabase schema for the Library, summaries, chunk text, pgvector embeddings, full-text index, and private upload bucket. |
 
@@ -75,7 +75,7 @@ The dashboard reads result JSON files from `evals/results/`. New results are cre
 
 | File | Purpose |
 |---|---|
-| `.github/workflows/deploy.yml` | Builds and publishes the Docker image to GHCR, then syncs the app to Hugging Face Spaces. |
+| `.github/workflows/publish-image.yml` | Builds and publishes the Docker image to GHCR. It does not deploy a running app. |
 | `.github/workflows/eval-nightly.yml` | Runs scheduled/manual faithfulness evaluation and archives its result artifact. |
 | `.github/workflows/eval-pr.yml` | Runs retrieval evaluations on pull requests and enforces a recall@5 gate. |
 
