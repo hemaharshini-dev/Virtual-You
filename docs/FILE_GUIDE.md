@@ -87,6 +87,7 @@ There are currently no workflow files configured in `.github/workflows/`; evalua
 | File | Purpose |
 |---|---|
 | `docs/docker_fixes.md` | Historical notes on Docker build and deployment fixes. |
+| `docs/DEMO_SCRIPT.md` | Short spoken demo walkthrough and résumé-ready project entry. |
 | `docs/JOB_DISCOVERY.md` | Resume-based job discovery architecture, privacy behavior, and Jobicy feed limitations. |
 | `docs/final_plan.txt` | Original project plan, architecture, milestones, and completion checklist. |
 | `docs/further_scope.txt` | Proposed post-v1 feature ideas and priorities. |

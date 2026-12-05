@@ -80,16 +80,16 @@ The Library list loads when the app opens and stays mounted as you switch tabs, 
 
 ## API routes
 
-| Method | Route | Purpose |
-|---|---|---|
-| `POST` | `/api/ingest/upload` | Save and index one supported document |
-| `POST` | `/api/query` | Retrieve relevant chunks and stream a cited answer |
+| Method | Route                        | Purpose                                                                    |
+| ------ | ---------------------------- | -------------------------------------------------------------------------- |
+| `POST` | `/api/ingest/upload`         | Save and index one supported document                                      |
+| `POST` | `/api/query`                 | Retrieve relevant chunks and stream a cited answer                         |
 | `POST` | `/api/career/resume/extract` | Parse a temporary resume upload and extract a structured profile with Groq |
-| `POST` | `/api/career/jobs/discover` | Search Jobicy using role/skill keywords and return locally ranked matches |
-| `GET` | `/api/library/summaries` | List saved Library entries |
-| `POST` | `/api/library/rename` | Rename a Library entry |
-| `POST` | `/api/library/delete` | Delete a document and its indexed data |
-| `GET` | `/api/evals/results` | Read evaluation result files |
+| `POST` | `/api/career/jobs/discover`  | Search Jobicy using role/skill keywords and return locally ranked matches  |
+| `GET`  | `/api/library/summaries`     | List saved Library entries                                                 |
+| `POST` | `/api/library/rename`        | Rename a Library entry                                                     |
+| `POST` | `/api/library/delete`        | Delete a document and its indexed data                                     |
+| `GET`  | `/api/evals/results`         | Read evaluation result files                                               |
 
 ## Run retrieval evaluations
 
@@ -142,10 +142,10 @@ Supabase Free currently has 1 GB file storage and 500 MB database space; files a
 
 The runs below were recorded before the current synthetic fixture corpus was restored. Two additional isolated runs on 2026-12-05 used a fixture version that explicitly said several unanswerable facts were absent; both scored 0.0 abstention accuracy and are also not a valid current baseline. That fixture conflict has been corrected. The dashboard marks those earlier isolated runs as using an old fixture. Rerun both configurations before treating any older number as a baseline for the current corpus.
 
-| Date | Label | recall@1 | recall@3 | recall@5 | MRR | Notes |
-|---|---|---:|---:|---:|---:|---|
-| 2026-12-02 | reranker=on (baseline) | 0.5111 | 0.9333 | 0.9556 | 1.0000 | Section-aware chunking, 400-token chunks, bge-small-en-v1.5 |
-| 2026-12-02 | reranker=off | 0.3778 | 0.3778 | 0.4889 | 0.8667 | Reranker improved recall@5 in this recorded run |
+| Date       | Label                  | recall@1 | recall@3 | recall@5 |    MRR | Notes                                                       |
+| ---------- | ---------------------- | -------: | -------: | -------: | -----: | ----------------------------------------------------------- |
+| 2026-12-02 | reranker=on (baseline) |   0.5111 |   0.9333 |   0.9556 | 1.0000 | Section-aware chunking, 400-token chunks, bge-small-en-v1.5 |
+| 2026-12-02 | reranker=off           |   0.3778 |   0.3778 |   0.4889 | 0.8667 | Reranker improved recall@5 in this recorded run             |
 
 ## Project file guide
 
