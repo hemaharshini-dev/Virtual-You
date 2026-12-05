@@ -1,5 +1,9 @@
 # Virtual You
 
+## Demo
+
+[Watch the Virtual You demo](https://drive.google.com/file/d/1HmpL95h-fJqNWVqYE2z82GuxNKZ0_ams/view?usp=sharing)
+
 A document-grounded assistant with resume-based remote job discovery. It combines semantic and keyword search for document answers with deterministic local ranking of public job listings against an uploaded resume.
 
 Want to run your own copy from GitHub? Follow the local and Docker setup instructions below. Each user configures their own Supabase project; this repository does not host a shared app.
