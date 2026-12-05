@@ -1,4 +1,4 @@
--- Run once in Supabase Dashboard → SQL Editor.
+-- Run in Supabase Dashboard → SQL Editor. Safe to rerun after schema updates.
 create extension if not exists vector with schema extensions;
 
 create table if not exists public.library_docs (

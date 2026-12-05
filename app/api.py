@@ -18,12 +18,15 @@ from fastapi import APIRouter, BackgroundTasks, FastAPI, UploadFile, File, HTTPE
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from ingest import ingest_file, ingest_directory, get_all_summaries, generate_and_save_summary, delete_document, rename_document
+from ingest import ingest_file, ingest_directory, get_all_summaries, generate_and_save_summary, delete_document, rename_document, parse_doc
 from persistence import using_supabase, upload_object, delete_object
 from retrieve import retrieve
 from generate import generate
+from resume_profile import ResumeProfile, WorkMode, extract_resume_profile
+from career_jobs import rank_jobs
+from job_sources import discover_jobicy_jobs
 
 app = FastAPI(title="Virtual You API")
 logger = logging.getLogger(__name__)
@@ -40,6 +43,65 @@ router = APIRouter()
 DEMO_DATA_DIR = Path(__file__).parent.parent / "data" / "demo"
 LIBRARY_FILES_DIR = Path(__file__).parent.parent / "data" / "private" / "library"
 EVALS_RESULTS_DIR = Path(__file__).parent.parent / "evals" / "results"
+
+
+@router.post("/career/resume/extract", response_model=ResumeProfile)
+async def resume_extract(file: UploadFile = File(...)):
+    suffix = Path(file.filename or "resume.txt").suffix.lower()
+    if suffix not in {".md", ".markdown", ".pdf", ".txt"}:
+        raise HTTPException(400, "Resume must be a .md, .pdf, or .txt file.")
+    content = await file.read()
+    if len(content) > 20 * 1024 * 1024:
+        raise HTTPException(413, "Resume files must be 20 MB or smaller.")
+    if not content:
+        raise HTTPException(400, "The selected resume is empty.")
+
+    with tempfile.NamedTemporaryFile(prefix="virtual-you-resume-", suffix=suffix, delete=False) as temp_file:
+        temp_file.write(content)
+        temp_path = Path(temp_file.name)
+    try:
+        _, resume_text = parse_doc(temp_path)
+    except Exception as exc:
+        raise HTTPException(422, "Could not read this resume. Try a text-based PDF, Markdown, or text file.") from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    if not resume_text.strip():
+        raise HTTPException(422, "No selectable text was found in the resume.")
+    try:
+        return extract_resume_profile(resume_text)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Resume keyword extraction failed")
+        raise HTTPException(502, "Resume extraction failed. Try again or use a text-based PDF, Markdown, or text file.") from exc
+
+
+class JobSearchRequest(BaseModel):
+    skills: list[str] = Field(default_factory=list, max_length=100)
+    target_roles: list[str] = Field(default_factory=list, max_length=30)
+    preferred_locations: list[str] = Field(default_factory=list, max_length=30)
+    work_modes: list[WorkMode] = Field(default_factory=list)
+
+
+@router.post("/career/jobs/discover")
+def career_jobs_discover(request: JobSearchRequest):
+    if not request.skills and not request.target_roles:
+        raise HTTPException(422, "No job titles or skills were extracted. Try a resume with clearly stated roles and skills.")
+    try:
+        # Only short matching fields are accepted; names and resume text never
+        # enter this endpoint or get forwarded to the public jobs feed.
+        profile = ResumeProfile(
+            skills=request.skills,
+            target_roles=request.target_roles,
+            preferred_locations=request.preferred_locations,
+            work_modes=request.work_modes,
+        )
+        matches = rank_jobs(profile, discover_jobicy_jobs(profile))[:30]
+        return {"source": "Jobicy", "count": len(matches), "matches": matches}
+    except Exception as exc:
+        logger.warning("Job discovery failed: %s", type(exc).__name__)
+        raise HTTPException(502, "Could not load jobs from the public feed right now. Please retry later.") from exc
 
 
 # ── /ingest ───────────────────────────────────────────────────────────────────

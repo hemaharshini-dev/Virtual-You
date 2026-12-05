@@ -30,6 +30,8 @@ export function EvalDashboard() {
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<EvalRun | null>(null);
+  const usesOldFixture = (run: EvalRun) => run.storage_mode === "isolated-demo" && !run.corpus_version;
+  const usesLegacyMetrics = (run: EvalRun) => run.metric_version !== 2;
 
   const load = async () => {
     setLoading(true);
@@ -45,7 +47,9 @@ export function EvalDashboard() {
 
   // Shape data for Recharts — one point per run
   const chartData = runs.map((r) => ({
-    label: r.label,
+    label: [usesOldFixture(r) && "old fixture", usesLegacyMetrics(r) && "old metrics"].filter(Boolean).length
+      ? `${r.label} (${[usesOldFixture(r) && "old fixture", usesLegacyMetrics(r) && "old metrics"].filter(Boolean).join(", ")})`
+      : r.label,
     "recall@1": r.metrics["recall@1"],
     "recall@3": r.metrics["recall@3"],
     "recall@5": r.metrics["recall@5"],
@@ -84,6 +88,13 @@ export function EvalDashboard() {
 
       {runs.length > 0 && (
         <>
+          {selected && (usesOldFixture(selected) || usesLegacyMetrics(selected)) && (
+            <p className="rounded border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 p-3 text-sm text-[var(--color-warning)]">
+              {usesOldFixture(selected) && "This isolated run used an older synthetic corpus version. "}
+              {usesLegacyMetrics(selected) && "This run used the earlier abstention metric, which counted only unanswerable questions. "}
+              Rerun with <code>python evals/run_eval.py --isolated</code> before comparing it with current results.
+            </p>
+          )}
           {/* Recall@k chart */}
           <div className="p-5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)]">
             <p className="text-sm font-semibold text-[var(--color-text)] mb-4">
@@ -116,7 +127,7 @@ export function EvalDashboard() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-[var(--color-surface-2)] border-b border-[var(--color-border)]">
-                  {["Run", "recall@1", "recall@3", "recall@5", "MRR", "Abstention"].map((h) => (
+                  {["Run", "recall@1", "recall@3", "recall@5", "MRR", "Abstain acc."].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">
                       {h}
                     </th>
@@ -135,7 +146,11 @@ export function EvalDashboard() {
                         : "hover:bg-[var(--color-surface-2)]"
                     )}
                   >
-                    <td className="px-4 py-3 text-[var(--color-text)] font-medium">{run.label}</td>
+                    <td className="px-4 py-3 text-[var(--color-text)] font-medium">
+                      {run.label}
+                      {usesOldFixture(run) && <span className="ml-2 rounded bg-[var(--color-warning)]/15 px-1.5 py-0.5 text-[10px] font-normal text-[var(--color-warning)]">old fixture</span>}
+                      {usesLegacyMetrics(run) && <span className="ml-2 rounded bg-[var(--color-warning)]/15 px-1.5 py-0.5 text-[10px] font-normal text-[var(--color-warning)]">old metric</span>}
+                    </td>
                     <td className="px-4 py-3"><MetricBadge value={run.metrics["recall@1"]} threshold={0.5} /></td>
                     <td className="px-4 py-3"><MetricBadge value={run.metrics["recall@3"]} /></td>
                     <td className="px-4 py-3"><MetricBadge value={run.metrics["recall@5"]} /></td>
@@ -150,6 +165,12 @@ export function EvalDashboard() {
               </tbody>
             </table>
           </div>
+
+          {selected && selected.metric_version === 2 && selected.metrics.abstention_precision != null && (
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Abstention precision {selected.metrics.abstention_precision.toFixed(3)} · recall {selected.metrics.abstention_recall?.toFixed(3)} · F1 {selected.metrics.abstention_f1?.toFixed(3)}
+            </p>
+          )}
 
           {/* Failures for selected run */}
           {selected && (

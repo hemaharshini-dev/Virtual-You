@@ -3,6 +3,7 @@ import { Sidebar, type Page } from "@/components/Sidebar";
 import { AskPage } from "@/pages/Ask";
 import { LibraryPage } from "@/pages/Library";
 import { EvalDashboard } from "@/pages/EvalDashboard";
+import { JobMatchesPage } from "@/pages/JobMatches";
 
 export default function App() {
   const [page, setPage] = useState<Page>("ask");
@@ -16,6 +17,7 @@ export default function App() {
           <LibraryPage />
         </div>
         {page === "eval" && <EvalDashboard />}
+        {page === "jobs" && <JobMatchesPage />}
       </main>
     </div>
   );

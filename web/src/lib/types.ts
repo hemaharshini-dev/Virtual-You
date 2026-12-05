@@ -25,6 +25,9 @@ export interface DocSummary {
 export interface EvalRun {
   timestamp: string;
   label: string;
+  storage_mode?: string;
+  corpus_version?: string | null;
+  metric_version?: number;
   use_reranker: boolean;
   metrics: {
     "recall@1": number;
@@ -32,6 +35,9 @@ export interface EvalRun {
     "recall@5": number;
     mrr: number;
     abstention_accuracy: number | null;
+    abstention_precision?: number | null;
+    abstention_recall?: number | null;
+    abstention_f1?: number | null;
   };
   per_question: PerQuestion[];
 }

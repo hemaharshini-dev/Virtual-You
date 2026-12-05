@@ -1,12 +1,13 @@
 {
-  "timestamp": "2026-12-02T08:55:17.145999+00:00",
-  "label": "reranker=on",
-  "use_reranker": true,
+  "timestamp": "2026-12-05T08:13:00.032008+00:00",
+  "label": "demo-reranker-off",
+  "storage_mode": "isolated-demo",
+  "use_reranker": false,
   "metrics": {
-    "recall@1": 0.5111,
-    "recall@3": 1.2667,
-    "recall@5": 2.1222,
-    "mrr": 1.0,
+    "recall@1": 0.4444,
+    "recall@3": 0.9444,
+    "recall@5": 1.0,
+    "mrr": 0.9667,
     "abstention_accuracy": 0.0
   },
   "per_question": [
@@ -15,19 +16,19 @@
       "type": "simple_lookup",
       "question": "What company does Alex currently work at?",
       "retrieved_doc_ids": [
+        "alex_resume_v2",
         "alex_resume_v1",
-        "alex_resume_v2",
-        "alex_resume_v2",
-        "alex_resume_v2",
-        "alex_resume_v2"
+        "alex_resume_v1",
+        "movielens_readme",
+        "alex_resume_v1"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -38,16 +39,16 @@
         "alex_resume_v1",
         "alex_resume_v2",
         "alex_resume_v1",
-        "alex_resume_v2",
-        "alex_resume_v2"
+        "movielens_readme",
+        "alex_resume_v1"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -58,7 +59,7 @@
         "alex_resume_v2",
         "alex_resume_v1",
         "alex_resume_v1",
-        "alex_resume_v2",
+        "alex_resume_v1",
         "alex_resume_v2"
       ],
       "expected_doc_ids": [
@@ -66,8 +67,8 @@
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -77,17 +78,17 @@
       "retrieved_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2",
-        "alex_resume_v2",
         "alex_resume_v1",
-        "alex_resume_v2"
+        "movielens_readme",
+        "alex_resume_v1"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -96,18 +97,18 @@
       "question": "What AUC did the churn prediction model achieve?",
       "retrieved_doc_ids": [
         "alex_resume_v1",
-        "alex_resume_v2",
         "alex_resume_v1",
+        "movielens_readme",
         "alex_resume_v2",
-        "movielens_readme"
+        "alex_resume_v2"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.0,
+      "recall@3": 0.5,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -115,29 +116,8 @@
       "type": "cross_doc",
       "question": "What ML projects has Alex built and what were their results?",
       "retrieved_doc_ids": [
-        "alex_resume_v1",
-        "alex_resume_v2",
         "alex_resume_v2",
         "alex_resume_v1",
-        "alex_resume_v2"
-      ],
-      "expected_doc_ids": [
-        "alex_resume_v1",
-        "alex_resume_v2",
-        "movielens_readme"
-      ],
-      "recall@1": 0.3333333333333333,
-      "recall@3": 1.0,
-      "recall@5": 1.6666666666666667,
-      "mrr": 1.0
-    },
-    {
-      "id": "q07",
-      "type": "cross_doc",
-      "question": "What datasets has Alex worked with?",
-      "retrieved_doc_ids": [
-        "alex_resume_v1",
-        "alex_resume_v2",
         "movielens_readme",
         "alex_resume_v1",
         "alex_resume_v2"
@@ -149,7 +129,28 @@
       ],
       "recall@1": 0.3333333333333333,
       "recall@3": 1.0,
-      "recall@5": 1.6666666666666667,
+      "recall@5": 1.0,
+      "mrr": 1.0
+    },
+    {
+      "id": "q07",
+      "type": "cross_doc",
+      "question": "What datasets has Alex worked with?",
+      "retrieved_doc_ids": [
+        "alex_resume_v2",
+        "alex_resume_v1",
+        "alex_resume_v1",
+        "alex_resume_v1",
+        "movielens_readme"
+      ],
+      "expected_doc_ids": [
+        "alex_resume_v1",
+        "alex_resume_v2",
+        "movielens_readme"
+      ],
+      "recall@1": 0.3333333333333333,
+      "recall@3": 0.6666666666666666,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -158,7 +159,28 @@
       "question": "What evaluation metrics has Alex used across projects?",
       "retrieved_doc_ids": [
         "alex_resume_v2",
+        "alex_resume_v1",
+        "movielens_readme",
         "alex_resume_v2",
+        "alex_resume_v1"
+      ],
+      "expected_doc_ids": [
+        "alex_resume_v1",
+        "alex_resume_v2",
+        "movielens_readme"
+      ],
+      "recall@1": 0.3333333333333333,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
+      "mrr": 1.0
+    },
+    {
+      "id": "q09",
+      "type": "cross_doc",
+      "question": "What is the NDCG@10 score for the MovieLens recommender?",
+      "retrieved_doc_ids": [
+        "alex_resume_v2",
+        "movielens_readme",
         "alex_resume_v1",
         "alex_resume_v2",
         "alex_resume_v1"
@@ -170,28 +192,7 @@
       ],
       "recall@1": 0.3333333333333333,
       "recall@3": 1.0,
-      "recall@5": 1.6666666666666667,
-      "mrr": 1.0
-    },
-    {
-      "id": "q09",
-      "type": "cross_doc",
-      "question": "What is the NDCG@10 score for the MovieLens recommender?",
-      "retrieved_doc_ids": [
-        "alex_resume_v1",
-        "alex_resume_v2",
-        "movielens_readme",
-        "alex_resume_v2",
-        "movielens_readme"
-      ],
-      "expected_doc_ids": [
-        "alex_resume_v1",
-        "alex_resume_v2",
-        "movielens_readme"
-      ],
-      "recall@1": 0.3333333333333333,
-      "recall@3": 1.0,
-      "recall@5": 1.6666666666666667,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -200,9 +201,9 @@
       "question": "What serving infrastructure has Alex used for ML models?",
       "retrieved_doc_ids": [
         "alex_resume_v2",
-        "alex_resume_v2",
         "alex_resume_v1",
         "movielens_readme",
+        "alex_resume_v2",
         "alex_resume_v1"
       ],
       "expected_doc_ids": [
@@ -212,7 +213,7 @@
       ],
       "recall@1": 0.3333333333333333,
       "recall@3": 1.0,
-      "recall@5": 1.6666666666666667,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -220,19 +221,19 @@
       "type": "version_diff",
       "question": "What new skills did Alex add between resume versions?",
       "retrieved_doc_ids": [
-        "alex_resume_v1",
-        "alex_resume_v2",
         "alex_resume_v2",
         "alex_resume_v1",
-        "alex_resume_v1"
+        "alex_resume_v2",
+        "alex_resume_v1",
+        "movielens_readme"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -240,19 +241,19 @@
       "type": "version_diff",
       "question": "What new projects appear in Alex's latest resume that were not in the earlier version?",
       "retrieved_doc_ids": [
+        "alex_resume_v2",
         "alex_resume_v1",
-        "alex_resume_v2",
-        "alex_resume_v2",
-        "alex_resume_v2",
-        "alex_resume_v1"
+        "movielens_readme",
+        "alex_resume_v1",
+        "alex_resume_v2"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -262,17 +263,17 @@
       "retrieved_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2",
-        "alex_resume_v2",
-        "alex_resume_v2",
-        "alex_resume_v1"
+        "movielens_readme",
+        "alex_resume_v1",
+        "alex_resume_v2"
       ],
       "expected_doc_ids": [
         "alex_resume_v1",
         "alex_resume_v2"
       ],
       "recall@1": 0.5,
-      "recall@3": 1.5,
-      "recall@5": 2.5,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
       "mrr": 1.0
     },
     {
@@ -284,26 +285,7 @@
         "alex_resume_v1",
         "alex_resume_v1",
         "alex_resume_v2",
-        "alex_resume_v2"
-      ],
-      "expected_doc_ids": [
-        "alex_resume_v2"
-      ],
-      "recall@1": 1.0,
-      "recall@3": 1.0,
-      "recall@5": 3.0,
-      "mrr": 1.0
-    },
-    {
-      "id": "q15",
-      "type": "version_diff",
-      "question": "What recommendation model architecture change is described in the latest resume?",
-      "retrieved_doc_ids": [
-        "alex_resume_v2",
-        "movielens_readme",
-        "alex_resume_v1",
-        "alex_resume_v1",
-        "alex_resume_v1"
+        "movielens_readme"
       ],
       "expected_doc_ids": [
         "alex_resume_v2"
@@ -312,6 +294,25 @@
       "recall@3": 1.0,
       "recall@5": 1.0,
       "mrr": 1.0
+    },
+    {
+      "id": "q15",
+      "type": "version_diff",
+      "question": "What recommendation model architecture change is described in the latest resume?",
+      "retrieved_doc_ids": [
+        "movielens_readme",
+        "alex_resume_v2",
+        "alex_resume_v2",
+        "alex_resume_v1",
+        "alex_resume_v1"
+      ],
+      "expected_doc_ids": [
+        "alex_resume_v2"
+      ],
+      "recall@1": 0.0,
+      "recall@3": 1.0,
+      "recall@5": 1.0,
+      "mrr": 0.5
     },
     {
       "id": "q16",

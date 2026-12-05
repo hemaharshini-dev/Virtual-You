@@ -11,6 +11,7 @@ retrieve() is the single public entry point used by api.py and run_eval.py.
 
 import re
 import sqlite3
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -31,7 +32,7 @@ TOP_K_FINAL = 5
 # Cross-encoder scores are logits (unbounded). ms-marco-MiniLM scores typically
 # range from about -10 to +10. A score below -10 means genuinely no relevant
 # chunk was found. Tune this after Weekend 2 evals once you have real score distributions.
-ABSTAIN_THRESHOLD = -10.0
+ABSTAIN_THRESHOLD = float(os.environ.get("ABSTAIN_THRESHOLD", "-10.0"))
 
 _reranker: Optional[CrossEncoder] = None
 
@@ -216,7 +217,12 @@ def rerank(query: str, chunks: list[dict], top_k: int = TOP_K_FINAL) -> list[dic
 
 # ── Public API ───────────────────────────────────────────────────────────────
 
-def retrieve(query: str, top_k: int = TOP_K_FINAL, use_reranker: bool = True) -> dict:
+def retrieve(
+    query: str,
+    top_k: int = TOP_K_FINAL,
+    use_reranker: bool = True,
+    abstain_threshold: float | None = None,
+) -> dict:
     """
     Full retrieval pipeline. Called by api.py for live queries and by
     run_eval.py for offline evaluation — same code path, same results.
@@ -240,13 +246,28 @@ def retrieve(query: str, top_k: int = TOP_K_FINAL, use_reranker: bool = True) ->
     else:
         final = fused[:top_k]
 
-    # Low confidence: no results, or best reranker score below threshold
-    low_confidence = (
-        not final or
-        (use_reranker and final[0].get("rerank_score", 1.0) < ABSTAIN_THRESHOLD)
+    confidence_method = "reranker" if use_reranker else "rrf"
+    confidence_score = None
+    if final:
+        confidence_score = final[0].get("rerank_score" if use_reranker else "rrf_score")
+
+    # An explicit argument overrides the environment. The reranker default is
+    # retained for existing deployments; the no-reranker ablation has no
+    # confidence threshold unless one is explicitly supplied.
+    threshold = abstain_threshold
+    if threshold is None and use_reranker:
+        threshold = ABSTAIN_THRESHOLD
+    low_confidence = not final or (
+        threshold is not None and confidence_score is not None and confidence_score < threshold
     )
 
-    return {"chunks": final, "low_confidence": low_confidence}
+    return {
+        "chunks": final,
+        "low_confidence": low_confidence,
+        "confidence_score": confidence_score,
+        "confidence_method": confidence_method,
+        "abstain_threshold": threshold,
+    }
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────

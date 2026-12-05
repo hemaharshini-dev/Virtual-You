@@ -1,0 +1,34 @@
+[
+  {
+    "case_id": "ai_engineer_candidate",
+    "profile": {
+      "skills": ["Python", "SQL", "embeddings", "RAG", "retrieval", "FastAPI", "Docker"],
+      "target_roles": ["AI Engineer", "Software Engineer"],
+      "preferred_locations": ["Bengaluru", "Gurugram"],
+      "work_modes": ["remote", "hybrid"]
+    },
+    "jobs": [
+      {"job_id":"ai_engineer","title":"AI Engineer","company":"Synthetic Example","location":"Gurugram","work_mode":"hybrid","description":"Build AI and semantic search tools.","required_skills":["Python","SQL","embeddings","RAG"],"preferred_skills":["retrieval","Docker","LLM agents"]},
+      {"job_id":"frontend_engineer","title":"Frontend Engineer","company":"Synthetic Web Co","location":"Remote","work_mode":"remote","description":"Build React interfaces.","required_skills":["React","TypeScript","CSS"],"preferred_skills":["Vite"]},
+      {"job_id":"data_analyst","title":"Data Analyst","company":"Synthetic Metrics","location":"Bengaluru","work_mode":"on-site","description":"Analyze business data and prepare reports.","required_skills":["SQL","Excel","Power BI"],"preferred_skills":["Python"]},
+      {"job_id":"ml_engineer","title":"Machine Learning Engineer","company":"Synthetic Search Lab","location":"Bengaluru","work_mode":"remote","description":"Build retrieval and recommendation systems.","required_skills":["Python","embeddings","retrieval"],"preferred_skills":["FastAPI","Docker"]}
+    ],
+    "relevance": {"ai_engineer":3,"ml_engineer":3,"data_analyst":1,"frontend_engineer":0}
+  },
+  {
+    "case_id": "data_science_candidate",
+    "profile": {
+      "skills": ["Python", "SQL", "statistics", "pandas", "scikit-learn", "A/B testing"],
+      "target_roles": ["Data Scientist", "Machine Learning Engineer"],
+      "preferred_locations": ["Bengaluru"],
+      "work_modes": ["hybrid", "on-site"]
+    },
+    "jobs": [
+      {"job_id":"data_scientist","title":"Data Scientist","company":"Synthetic Research","location":"Bengaluru","work_mode":"hybrid","description":"Analyze experiments and build predictive models.","required_skills":["Python","SQL","statistics","scikit-learn"],"preferred_skills":["pandas","A/B testing"]},
+      {"job_id":"backend_engineer","title":"Backend Software Engineer","company":"Synthetic API Co","location":"Remote","work_mode":"remote","description":"Build distributed services.","required_skills":["Go","Kubernetes","distributed systems"],"preferred_skills":["PostgreSQL"]},
+      {"job_id":"product_analyst","title":"Product Analyst","company":"Synthetic Product","location":"Bengaluru","work_mode":"on-site","description":"Measure product experiments and user behavior.","required_skills":["SQL","statistics","A/B testing"],"preferred_skills":["Python","pandas"]},
+      {"job_id":"ml_engineer","title":"Machine Learning Engineer","company":"Synthetic Models","location":"Bengaluru","work_mode":"hybrid","description":"Train and evaluate machine learning models.","required_skills":["Python","scikit-learn","SQL"],"preferred_skills":["pandas","statistics"]}
+    ],
+    "relevance": {"data_scientist":3,"ml_engineer":2,"product_analyst":2,"backend_engineer":0}
+  }
+]

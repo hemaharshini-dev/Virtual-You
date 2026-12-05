@@ -26,8 +26,8 @@ from persistence import using_supabase, get_pg_conn, delete_object
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 # ── config ───────────────────────────────────────────────────────────────────
-CHROMA_PATH = Path(__file__).parent.parent / "chroma_db"
-SQLITE_PATH = Path(__file__).parent.parent / "fts.db"
+CHROMA_PATH = Path(os.environ.get("VIRTUAL_YOU_CHROMA_PATH", Path(__file__).parent.parent / "chroma_db"))
+SQLITE_PATH = Path(os.environ.get("VIRTUAL_YOU_SQLITE_PATH", Path(__file__).parent.parent / "fts.db"))
 LIBRARY_FILES_PATH = Path(__file__).parent.parent / "data" / "private" / "library"
 
 # bge-small-en-v1.5: 33M params, 512-dim, fast on CPU, strong for retrieval

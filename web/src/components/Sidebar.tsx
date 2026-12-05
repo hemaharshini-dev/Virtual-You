@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
-import { MessageSquare, BookOpen, Library, BarChart2 } from "lucide-react";
+import { MessageSquare, Library, BarChart2, BriefcaseBusiness } from "lucide-react";
 
-export type Page = "ask" | "library" | "eval";
+export type Page = "ask" | "library" | "jobs" | "eval";
 
 interface SidebarProps {
   current: Page;
@@ -11,6 +11,7 @@ interface SidebarProps {
 const NAV = [
   { id: "ask" as Page, label: "Ask", icon: MessageSquare },
   { id: "library" as Page, label: "Library", icon: Library },
+  { id: "jobs" as Page, label: "Job Matches", icon: BriefcaseBusiness },
   { id: "eval" as Page, label: "Evals", icon: BarChart2 },
 ];
 
